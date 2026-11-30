@@ -124,8 +124,10 @@ def read(system, infile):
         if name == '_config':
             continue
 
-        # drop rows that all nan
-        df.dropna(axis=0, how='all', inplace=True)
+        # drop rows that all nan. `inplace=True` is deprecated since pandas 3.1,
+        # so store the result back for `system.df_in`.
+        df = df.dropna(axis=0, how='all')
+        df_models[name] = df
         for row in df.to_dict(orient='records'):
             system.add(name, row)
 
