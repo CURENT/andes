@@ -382,7 +382,7 @@ class CodegenManager:
 
             # services
             for instance in model.services.values():
-                if (instance.v_str is not None) and instance.sequential is True:
+                if instance.v_str is not None:
                     sv_name = f'{instance.name}_svc'
                     model.calls.s[instance.name] = pycode_model.__dict__[sv_name]
 
@@ -392,6 +392,11 @@ class CodegenManager:
             # load initialization; assignment
             for instance in model.cache.all_vars.values():
                 if instance.v_str is not None:
+                    ia_name = f'{instance.name}_ia'
+                    model.calls.ia[instance.name] = pycode_model.__dict__[ia_name]
+
+            for instance in model.observables.values():
+                if instance.e_str is not None:
                     ia_name = f'{instance.name}_ia'
                     model.calls.ia[instance.name] = pycode_model.__dict__[ia_name]
 

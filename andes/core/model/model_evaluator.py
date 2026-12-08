@@ -185,7 +185,7 @@ class ModelEvaluator:
         """
         model = self.model
         for name, instance in model.services.items():
-            if name in model.calls.s:
+            if instance.sequential and name in model.calls.s:
                 func = model.calls.s[name]
                 if callable(func):
                     self.get_inputs(refresh=True)

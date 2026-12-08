@@ -389,12 +389,11 @@ class SymProcessor:
             s_syms[name] = expr
             args_expr = [str(i) for i in fs]
 
-            if instance.sequential is True:
-                s_args[name] = args_expr
-                s_calls[name] = sp.lambdify(s_args[name], s_syms[name], modules=self.lambdify_func)
-                if 'select' in inspect.getsource(s_calls[name]):
-                    s_args[name].extend(select_args_add)
-            else:
+            s_args[name] = args_expr
+            s_calls[name] = sp.lambdify(s_args[name], s_syms[name], modules=self.lambdify_func)
+            if 'select' in inspect.getsource(s_calls[name]):
+                s_args[name].extend(select_args_add)
+            if instance.sequential is not True:
                 s_calls_nonseq.append(expr)
                 s_calls_nonseq_args.extend(args_expr)
 
@@ -711,20 +710,55 @@ from andes.thirdparty.npfunc import *                               # NOQA
         using their ``e_str`` as the init expression.
         """
         from andes.core.var import BaseVar
+        from andes.core.service import VarService
 
         self.v_str_syms = OrderedDict()
         self.v_iter_syms = OrderedDict()
         deps = OrderedDict()
+        init_vars = OrderedDict(self.vars_dict)
+        for name in self.parent.observables:
+            init_vars[name] = self.inputs_dict[name]
+
+        # Expand service reads into the variables on which they depend. A
+        # declared feedback service deliberately uses its pre-pass value.
+        service_deps = {}
+
+        def service_inputs(name, path=()):
+            if name in service_deps:
+                return service_deps[name]
+            if name in path:
+                raise ValueError(f'{self.class_name}: circular service dependency {path + (name,)}')
+            service = self.parent.services_var[name]
+            if service.init_previous:
+                service_deps[name] = ()
+                return service_deps[name]
+            inputs = []
+            for symbol in self.s_syms[name].free_symbols:
+                arg = str(symbol)
+                if arg in init_vars:
+                    inputs.append(arg)
+                elif arg in self.parent.services_var:
+                    inputs.extend(service_inputs(arg, path + (name,)))
+            service_deps[name] = tuple(dict.fromkeys(inputs))
+            return service_deps[name]
+
+        for name in self.parent.services_var:
+            service_inputs(name)
 
         # --- build flag_deps: flag_symbol_name → [input var names] ---
         flag_deps = {}
         for disc_name, disc in self.parent.discrete.items():
             dep_var_names = []
             for inp in disc.input_list:
-                if isinstance(inp, BaseVar) and inp.name in self.vars_dict:
+                if isinstance(inp, BaseVar) and inp.name in init_vars:
                     dep_var_names.append(inp.name)
+                elif isinstance(inp, VarService):
+                    dep_var_names.extend(service_deps[inp.name])
+            for param in disc.param_list:
+                if isinstance(param, VarService):
+                    dep_var_names.extend(service_deps[param.name])
             for flag_name in disc.get_names():
-                flag_deps[flag_name] = dep_var_names
+                flag_deps[flag_name] = tuple(dict.fromkeys(dep_var_names))
 
         # --- convert DAE variables to symbols ---
         for name, instance in self.cache.all_vars.items():
@@ -756,10 +790,12 @@ from andes.thirdparty.npfunc import *                               # NOQA
 
         # --- store deps with discrete flag awareness ---
         for name, expr in self.v_str_syms.items():
-            _store_deps(name, expr, self.vars_dict, deps, flag_deps=flag_deps)
+            _store_deps(name, expr, init_vars, deps, flag_deps=flag_deps,
+                        service_deps=service_deps)
 
         for name, expr in self.v_iter_syms.items():
-            _store_deps(name, expr, self.vars_dict, deps, flag_deps=flag_deps)
+            _store_deps(name, expr, init_vars, deps, flag_deps=flag_deps,
+                        service_deps=service_deps)
 
         # store deps for manually added dependent variables
         for name, instance in self.cache.vars_int.items():
@@ -769,6 +805,16 @@ from andes.thirdparty.npfunc import *                               # NOQA
         # resolve dependency
         self.init_seq = resolve_deps(deps)
         self.calls.init_seq = self.init_seq
+
+        init_pos = {var: pos for pos, group in enumerate(self.init_seq)
+                    for var in (group if isinstance(group, list) else (group,))}
+        for name, expr in (*self.v_str_syms.items(), *self.v_iter_syms.items()):
+            for symbol in expr.free_symbols:
+                flag = str(symbol)
+                for input_name in flag_deps.get(flag, ()):
+                    if init_pos[input_name] >= init_pos[name]:
+                        raise ValueError(f'{self.class_name}: {name} uses {flag} before '
+                                         f'{input_name} is initialized')
 
     def check_v_iter(self):
         """
@@ -783,12 +829,10 @@ from andes.thirdparty.npfunc import *                               # NOQA
             for vi in item:
                 # Observable cannot participate in circular init deps
                 if vi in self.parent.observables:
-                    logger.error(
-                        "%s: Observable '%s' is in a circular init dependency. "
-                        "Observable cannot use v_iter.", self.class_name, vi)
-                    continue
+                    raise ValueError(f"{self.class_name}: Observable '{vi}' has a circular "
+                                     'initialization dependency')
                 if self.cache.all_vars[vi].v_iter is None:
-                    logger.error("%s: v_iter not defined for %s" % (self.class_name, vi))
+                    raise ValueError(f'{self.class_name}: v_iter not defined for {vi}')
 
     def generate_init(self):
         """
@@ -943,7 +987,8 @@ from andes.thirdparty.npfunc import *                               # NOQA
         return out
 
 
-def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None):
+def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None,
+                service_deps=None):
     """
     Helper function to store dependencies to a dict.
 
@@ -969,6 +1014,10 @@ def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None):
         # Discrete flag dependency
         elif flag_deps and sym_name in flag_deps:
             for dep_var in flag_deps[sym_name]:
+                if dep_var not in deps[name]:
+                    deps[name].append(dep_var)
+        elif service_deps and sym_name in service_deps:
+            for dep_var in service_deps[sym_name]:
                 if dep_var not in deps[name]:
                     deps[name].append(dep_var)
 

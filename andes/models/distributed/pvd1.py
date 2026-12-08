@@ -403,7 +403,8 @@ class PVD1Model(Model):
 
         self.Vcomp = VarService(v_str='abs(v*exp(1j*a) + (1j * xc) * (Ipout_y + 1j * Iqout_y))',
                                 info='Voltage before Xc compensation',
-                                tex_name='V_{comp}'
+                                tex_name='V_{comp}',
+                                init_previous=True,
                                 )
 
         self.Vqu = ConstService(v_str='v1 - (qref0 - qmn) / dqdv',

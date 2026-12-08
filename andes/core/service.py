@@ -243,6 +243,7 @@ class VarService(ConstService):
                  info: Optional[str] = None,
                  unit: Optional[str] = None,
                  sequential: Optional[bool] = True,
+                 init_previous: bool = False,
                  ):
 
         super().__init__(name=name,
@@ -253,6 +254,9 @@ class VarService(ConstService):
                          v_str=v_str,
                          v_numeric=v_numeric)
         self.sequential = sequential
+        # Break an explicitly identified initialization feedback loop using
+        # the value computed before the current pass.
+        self.init_previous = init_previous
 
     def snapshot_init(self):
         """No-op: VarService is recomputed each step."""

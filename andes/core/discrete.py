@@ -139,6 +139,11 @@ class Discrete:
         if self.warn_flags and hasattr(self, 'u') and hasattr(self.u, 'v'):
             self._v_unconstrained = np.array(self.u.v, dtype=float)
 
+    def invalidate_init_cache(self):
+        """Make cached flags reflect the current initialization pass."""
+        if getattr(self, 'cache', False):
+            self._eval = False
+
     def get_limit_report(self):
         """
         Return a list of dicts describing variables clamped at limits.
