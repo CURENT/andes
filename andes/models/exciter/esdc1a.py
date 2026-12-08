@@ -32,6 +32,12 @@ class ESDC1AModel(ESDC2AModel):
                                 tex_name='V_{RMIN}',
                                 )
 
+        # `LA` and its limiter still hold the `VRU` and `VRL` removed above
+        self.LA.upper = self.VRU
+        self.LA.lower = self.VRL
+        self.LA.lim.upper = self.VRU
+        self.LA.lim.lower = self.VRL
+
 
 class ESDC1A(ESDC2AData, ESDC1AModel):
     """
