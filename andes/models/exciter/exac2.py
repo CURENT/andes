@@ -65,10 +65,7 @@ class EXAC2Model(EXAC1Model):
         self.VL = Algeb(v_str='(VLRx - VFE) * KL',
                         e_str='(VLRx - VFE) * KL - VL')
 
-        self.LA.lower = self.VAMIN
-        self.LA.upper = self.VAMAX
-        self.LA.lim.lower = self.VAMIN
-        self.LA.lim.upper = self.VAMAX
+        self.LA.set_limits(lower=self.VAMIN, upper=self.VAMAX)
 
         self.LVG = LVGate(u1=self.VHA, u2=self.VL)
 

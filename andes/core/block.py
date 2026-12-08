@@ -8,6 +8,7 @@
 #  File name: block.py
 #  Last modified: 8/16/20, 7:28 PM
 
+import warnings
 from collections import OrderedDict
 from typing import Iterable, List, Optional, Tuple, Union
 
@@ -1138,6 +1139,19 @@ class LagAntiWindup(Block):
 
     """
 
+    def __setattr__(self, key, value):
+        if key in ('lower', 'upper') and 'lim' in self.__dict__:
+            owner = self.__dict__.get('owner')
+            model_name = getattr(owner, 'class_name', 'LagAntiWindup')
+            block_name = self.__dict__.get('name') or 'block'
+            warnings.warn(
+                f"Direct assignment to {model_name}.{block_name}.{key} does not update "
+                f"the anti-windup limiter; use {block_name}.set_limits(lower, upper).",
+                UserWarning,
+                stacklevel=2,
+            )
+        super().__setattr__(key, value)
+
     def __init__(self, u, T, K, lower, upper, D=1,
                  name=None, tex_name=None, info=None):
         super().__init__(name=name, tex_name=tex_name, info=info)
@@ -1158,6 +1172,14 @@ class LagAntiWindup(Block):
         self.y.discrete = self.lim
 
         self.vars = {'y': self.y, 'lim': self.lim}
+
+    def set_limits(self, lower, upper):
+        """Replace both bounds on this block and its anti-windup limiter."""
+        super().__setattr__('lower', dummify(lower))
+        super().__setattr__('upper', dummify(upper))
+        self.lim.lower = self.lower
+        self.lim.upper = self.upper
+        self.lim.param_list[:2] = [self.lower, self.upper]
 
     def define(self):
         r"""

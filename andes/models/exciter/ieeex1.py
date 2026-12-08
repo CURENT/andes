@@ -11,8 +11,7 @@ class IEEEX1Model(EXDC2Model):
         self.VRTMIN = VarService('VRMIN * v',
                                  tex_name='V_{RMIN}V_T')
 
-        self.LA.upper = self.VRTMAX
-        self.LA.lower = self.VRTMIN
+        self.LA.set_limits(lower=self.VRTMIN, upper=self.VRTMAX)
 
 
 class IEEEX1(EXDC2Data, IEEEX1Model):

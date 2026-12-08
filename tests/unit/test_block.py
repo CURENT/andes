@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from andes.core.block import HVGate, LVGate
+from andes.core.block import HVGate, LVGate, LagAntiWindup
 from andes.core.common import DummyValue
 from andes.core.var import Algeb
 
@@ -37,3 +37,20 @@ class TestGates(unittest.TestCase):
         self.lv.lt.check_var()
         np.testing.assert_almost_equal(self.lv.lt.z1, np.array([0, 0, 0, 1, 1]))
         np.testing.assert_almost_equal(self.lv.lt.z0, np.array([1, 1, 1, 0, 0]))
+
+
+class TestLagAntiWindup(unittest.TestCase):
+
+    def test_set_limits_updates_limiter_and_registered_params(self):
+        block = LagAntiWindup(u=Algeb(), T=1, K=1, lower=-1, upper=1)
+        lower = DummyValue(-2)
+        upper = DummyValue(2)
+
+        block.set_limits(lower, upper)
+
+        self.assertIs(block.lower, lower)
+        self.assertIs(block.upper, upper)
+        self.assertIs(block.lim.lower, lower)
+        self.assertIs(block.lim.upper, upper)
+        self.assertIs(block.lim.param_list[0], lower)
+        self.assertIs(block.lim.param_list[1], upper)
