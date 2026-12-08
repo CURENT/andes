@@ -55,19 +55,22 @@ class HYGOVData(TGBaseData):
         self.Tg = NumParam(info='Servo time constant',
                            default=0.05,
                            tex_name='T_g')
+        # `Dt` multiplies the gate `LAG_y`, which is already in system base
         self.Dt = NumParam(info='Turbine damping coefficient',
                            default=0.0,
                            tex_name='D_t',
-                           power=True,
                            )
         self.qNL = NumParam(info='No-load flow at nominal head',
                             default=0.1,
                             tex_name='q_{NL}',
                             power=True,
                             )
+        # `Tw` is defined at rated flow, and the flow `q_y` is in system base
         self.Tw = NumParam(info='Water inertia time constant constant',
                            default=1,
-                           tex_name='T_w')
+                           tex_name='T_w',
+                           ipower=True,
+                           )
         self.At = NumParam(info='Turbine gain',
                            default=1,
                            tex_name='A_t')
@@ -190,7 +193,7 @@ class HYGOVModel(TGBase):
                            unit='rad',
                            v_str='q0',
                            tex_name=r'\delta',
-                           e_str='LG_y')
+                           e_str='LG_y / tr')
 
         self.dgl = VarService(tex_name='dg_{lower}', info='dg lower limit',
                               v_str='- VELM - gr * LG_y',)
