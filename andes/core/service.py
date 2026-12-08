@@ -194,6 +194,11 @@ class VarService(ConstService):
         True if this VarService depends on previously defined VarService and
         should be evaluated in sequence. False if this VarService only uses known
         variables.
+    init_previous : bool, optional, default to False
+        Use the service value computed before initialization as a seed during
+        both initialization passes. Only use for a declared feedback loop that
+        cannot be ordered as an acyclic dependency. The steady-state equations
+        must still be checked for consistency after initialization.
 
     Examples
     --------
