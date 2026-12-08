@@ -65,8 +65,7 @@ class EXAC2Model(EXAC1Model):
         self.VL = Algeb(v_str='(VLRx - VFE) * KL',
                         e_str='(VLRx - VFE) * KL - VL')
 
-        self.LA.lower = self.VAMIN
-        self.LA.upper = self.VAMAX
+        self.LA.set_limits(lower=self.VAMIN, upper=self.VAMAX)
 
         self.LVG = LVGate(u1=self.VHA, u2=self.VL)
 
@@ -77,7 +76,7 @@ class EXAC2Model(EXAC1Model):
         self.INT.u = 'ue* (VR_y - VFE)'  # this won't propagate to its `y` variable. Need the next line
         self.INT_y.e_str = 'ue* (VR_y - VFE)'
 
-        self.vref.v_str = '(VFE * KL + VFE / KB) / KA + v'
+        self.vref.v_str = '(VFE * KH + VFE / KB) / KA + v'
 
         self.VLRx = Algeb(v_str='Indicator(VFE / KL / KB + VFE > VLR) * (VFE / KL / KB + VFE) + '
                           'Indicator(VFE / KL / KB + VFE < VLR) * VLR ',
