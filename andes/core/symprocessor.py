@@ -389,12 +389,11 @@ class SymProcessor:
             s_syms[name] = expr
             args_expr = [str(i) for i in fs]
 
-            if instance.sequential is True:
-                s_args[name] = args_expr
-                s_calls[name] = sp.lambdify(s_args[name], s_syms[name], modules=self.lambdify_func)
-                if 'select' in inspect.getsource(s_calls[name]):
-                    s_args[name].extend(select_args_add)
-            else:
+            s_args[name] = args_expr
+            s_calls[name] = sp.lambdify(s_args[name], s_syms[name], modules=self.lambdify_func)
+            if 'select' in inspect.getsource(s_calls[name]):
+                s_args[name].extend(select_args_add)
+            if instance.sequential is not True:
                 s_calls_nonseq.append(expr)
                 s_calls_nonseq_args.extend(args_expr)
 
@@ -711,20 +710,46 @@ from andes.thirdparty.npfunc import *                               # NOQA
         using their ``e_str`` as the init expression.
         """
         from andes.core.var import BaseVar
+        from andes.core.service import VarService
 
         self.v_str_syms = OrderedDict()
         self.v_iter_syms = OrderedDict()
         deps = OrderedDict()
+        init_vars = OrderedDict(self.vars_dict)
+        for name in self.parent.observables:
+            init_vars[name] = self.inputs_dict[name]
 
-        # --- build flag_deps: flag_symbol_name → [input var names] ---
-        flag_deps = {}
-        for disc_name, disc in self.parent.discrete.items():
-            dep_var_names = []
-            for inp in disc.input_list:
-                if isinstance(inp, BaseVar) and inp.name in self.vars_dict:
-                    dep_var_names.append(inp.name)
-            for flag_name in disc.get_names():
-                flag_deps[flag_name] = dep_var_names
+        flag_discretes = {flag: disc for disc in self.parent.discrete.values()
+                          for flag in disc.get_names()}
+        sources = {}
+
+        def source_vars(symbol, path=()):
+            """Expand a service or flag into its local variable inputs."""
+            if symbol in init_vars:
+                return (symbol,)
+            if symbol in sources:
+                return sources[symbol]
+            if symbol in path:
+                raise ValueError(f'{self.class_name}: initialization dependency cycle '
+                                 f'{path + (symbol,)}')
+            next_path = path + (symbol,)
+            found = []
+            if symbol in self.parent.services_var:
+                if not self.parent.services_var[symbol].init_previous:
+                    for arg in sorted(self.s_syms[symbol].free_symbols, key=lambda s: s.name):
+                        found.extend(source_vars(str(arg), next_path))
+            elif symbol in flag_discretes:
+                for inp in flag_discretes[symbol].init_inputs():
+                    if isinstance(inp, (BaseVar, VarService)):
+                        found.extend(source_vars(inp.name, next_path))
+            sources[symbol] = tuple(dict.fromkeys(found))
+            return sources[symbol]
+
+        service_deps = {name: source_vars(name) for name in self.parent.services_var}
+        discrete_deps = {disc: tuple(dict.fromkeys(
+            dep for inp in disc.init_inputs() if isinstance(inp, (BaseVar, VarService))
+            for dep in source_vars(inp.name))) for disc in self.parent.discrete.values()}
+        flag_deps = {flag: discrete_deps[disc] for flag, disc in flag_discretes.items()}
 
         # --- convert DAE variables to symbols ---
         for name, instance in self.cache.all_vars.items():
@@ -756,19 +781,42 @@ from andes.thirdparty.npfunc import *                               # NOQA
 
         # --- store deps with discrete flag awareness ---
         for name, expr in self.v_str_syms.items():
-            _store_deps(name, expr, self.vars_dict, deps, flag_deps=flag_deps)
+            _store_deps(name, expr, init_vars, deps, flag_deps=flag_deps,
+                        service_deps=service_deps)
 
         for name, expr in self.v_iter_syms.items():
-            _store_deps(name, expr, self.vars_dict, deps, flag_deps=flag_deps)
+            _store_deps(name, expr, init_vars, deps, flag_deps=flag_deps,
+                        service_deps=service_deps)
 
         # store deps for manually added dependent variables
         for name, instance in self.cache.vars_int.items():
             if instance.deps is not None:
                 deps[name].extend(instance.deps)
 
+        # Attached checks run with their owner's value. Their other inputs,
+        # including variable bounds, must be initialized before that owner.
+        for name in init_vars:
+            attached = self.parent.__dict__[name].discrete
+            if attached is None:
+                continue
+            for disc in (attached if isinstance(attached, (list, tuple, set)) else (attached,)):
+                for dep in discrete_deps[disc]:
+                    if dep != name and dep not in deps[name]:
+                        deps[name].append(dep)
+
         # resolve dependency
         self.init_seq = resolve_deps(deps)
         self.calls.init_seq = self.init_seq
+
+        init_pos = {var: pos for pos, group in enumerate(self.init_seq)
+                    for var in (group if isinstance(group, list) else (group,))}
+        for name, expr in (*self.v_str_syms.items(), *self.v_iter_syms.items()):
+            for symbol in expr.free_symbols:
+                flag = str(symbol)
+                for input_name in flag_deps.get(flag, ()):
+                    if init_pos[input_name] >= init_pos[name]:
+                        raise ValueError(f'{self.class_name}: {name} uses {flag} before '
+                                         f'{input_name} is initialized')
 
     def check_v_iter(self):
         """
@@ -783,12 +831,10 @@ from andes.thirdparty.npfunc import *                               # NOQA
             for vi in item:
                 # Observable cannot participate in circular init deps
                 if vi in self.parent.observables:
-                    logger.error(
-                        "%s: Observable '%s' is in a circular init dependency. "
-                        "Observable cannot use v_iter.", self.class_name, vi)
-                    continue
+                    raise ValueError(f"{self.class_name}: Observable '{vi}' has a circular "
+                                     'initialization dependency')
                 if self.cache.all_vars[vi].v_iter is None:
-                    logger.error("%s: v_iter not defined for %s" % (self.class_name, vi))
+                    raise ValueError(f'{self.class_name}: v_iter not defined for {vi}')
 
     def generate_init(self):
         """
@@ -943,7 +989,8 @@ from andes.thirdparty.npfunc import *                               # NOQA
         return out
 
 
-def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None):
+def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None,
+                service_deps=None):
     """
     Helper function to store dependencies to a dict.
 
@@ -969,6 +1016,10 @@ def _store_deps(name, sympified, vars_int_dict, deps, flag_deps=None):
         # Discrete flag dependency
         elif flag_deps and sym_name in flag_deps:
             for dep_var in flag_deps[sym_name]:
+                if dep_var not in deps[name]:
+                    deps[name].append(dep_var)
+        elif service_deps and sym_name in service_deps:
+            for dep_var in service_deps[sym_name]:
                 if dep_var not in deps[name]:
                     deps[name].append(dep_var)
 

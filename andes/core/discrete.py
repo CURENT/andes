@@ -94,6 +94,10 @@ class Discrete:
         """
         return [f'{self.name}_{flag}' for flag in self.export_flags]
 
+    def init_inputs(self):
+        """Inputs that must be ready before checking this discrete at init."""
+        return (*self.input_list, *self.param_list)
+
     def get_tex_names(self):
         """
         Return tex_names of exported flags.
@@ -138,6 +142,11 @@ class Discrete:
         """Save the input variable's unconstrained value (call after init pass 1)."""
         if self.warn_flags and hasattr(self, 'u') and hasattr(self.u, 'v'):
             self._v_unconstrained = np.array(self.u.v, dtype=float)
+
+    def invalidate_init_cache(self):
+        """Make cached flags reflect the current initialization pass."""
+        if getattr(self, 'cache', False):
+            self._eval = False
 
     def get_limit_report(self):
         """

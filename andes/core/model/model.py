@@ -26,6 +26,7 @@ from andes.core.documenter import Documenter
 from andes.core.model.modelcache import ModelCache, cache_field
 from andes.core.model.modelcall import ModelCall
 from andes.core.model.model_evaluator import ModelEvaluator
+from andes.core.model.initplan import InitPass
 from andes.core.param import ExtParam
 from andes.core.observable import Observable
 from andes.core.service import (ApplyFunc, BackRef, BaseService, ConstService,
@@ -1150,7 +1151,7 @@ class Model:
 
     def get_md5(self):
         """
-        Return the md5 hash of concatenated equation strings.
+        Return the checksum of model definitions used to generate pycode.
         """
         import hashlib
         md5 = hashlib.md5()
@@ -1173,6 +1174,11 @@ class Model:
             if item.diag_eps is not None:
                 md5.update(str(item.diag_eps).encode())
 
+        for name, item in self.observables.items():
+            md5.update(str(name).encode())
+            if item.e_str is not None:
+                md5.update(str(item.e_str).encode())
+
         for name, item in self.services.items():
             md5.update(str(name).encode())
 
@@ -1180,10 +1186,21 @@ class Model:
                 md5.update(str(item.v_str).encode())
 
             md5.update(str(int(item.sequential)).encode())
+            if isinstance(item, VarService):
+                md5.update(str(int(item.init_previous)).encode())
 
         for name, item in self.discrete.items():
             md5.update(str(name).encode())
             md5.update(str(','.join(item.export_flags)).encode())
+            # Generated initialization order depends on both sides of each
+            # discrete check. A bound rewire must invalidate cached pycode.
+            for role, operands in (('inputs', item.input_list),
+                                   ('bounds', item.param_list)):
+                signature = tuple((type(operand).__module__,
+                                   type(operand).__qualname__,
+                                   str(getattr(operand, 'name', None)))
+                                  for operand in operands)
+                md5.update(repr((role, signature)).encode())
 
         return md5.hexdigest()
 
@@ -1309,12 +1326,7 @@ class Model:
             for d in self.discrete.values():
                 d.save_unconstrained()
 
-            # Pre-evaluate discrete flags so they are up-to-date before
-            # Pass 2 re-initializes variables.  Without this, a variable
-            # whose inlined expression uses another discrete's flags (e.g.
-            # Iqout_x using HVG_lim_zi) may see stale default flags if
-            # the owning Observable is later in init_seq.
-            self._pre_eval_discrete()
+            InitPass.seed_flags(self)
 
             # ---- Pass 2: Constrained (with discrete evaluation) ----
             logger.debug("%s: Pass 2 — with discrete evaluation", self.class_name)
@@ -1328,23 +1340,6 @@ class Model:
         self.post_init_check()
 
         self.flags.initialized = True
-
-    def _pre_eval_discrete(self):
-        """
-        Pre-evaluate discrete flags using Pass 1 values.
-
-        Only sets flags (``is_init=False``); Pass 2 handles limit adjustment.
-        """
-        for name in self.calls.init_seq:
-            names = (name,) if isinstance(name, str) else name
-            for n in names:
-                inst = self.__dict__[n]
-                if inst.discrete is None:
-                    continue
-                dlist = inst.discrete if isinstance(
-                    inst.discrete, (list, tuple, set)) else (inst.discrete,)
-                for d in dlist:
-                    d.check_var()
 
     def _run_init_pass(self, kwargs, sys_debug, eval_discrete=False):
         """
@@ -1361,26 +1356,24 @@ class Model:
             computation.  Pass 1 uses False (defaults drive), pass 2 uses True.
         """
 
+        plan = InitPass(self, constrained=eval_discrete)
         for name in self.calls.init_seq:
             # --- Single variable ---
             if isinstance(name, str):
                 instance = self.__dict__[name]
                 debug_flag = sys_debug or (name in self.debug_equations)
 
-                # Evaluate discrete if requested
-                if eval_discrete and instance.discrete is not None:
-                    _log_init_debug(debug_flag, "%s: evaluate discrete <%s>",
-                                    name, instance.discrete)
-                    _eval_discrete(instance, self.config.allow_adjust,
-                                   self.config.adjust_lower, self.config.adjust_upper)
+                plan.before(name, self.calls.ia_args.get(name, ()))
 
                 # Observable: compute from e_str assignment
                 if name in self.observables:
+                    plan.attached(name)
                     if name in self.calls.ia:
                         instance.v[:] = self.calls.ia[name](*self.ia_args[name])
                         _log_init_debug(debug_flag,
                                         "%s: Observable %s = %s",
                                         self.class_name, name, instance.v)
+                    plan.after(name)
                     continue
 
                 # v_str assignment
@@ -1416,6 +1409,7 @@ class Model:
 
                 # Iterative solve
                 if name in self.calls.ii:
+                    plan.before(name, self.calls.ii_args.get(name, ()), allowed=(name,))
                     _log_init_debug(debug_flag,
                                     "\n%s: entering <%s> iterative init",
                                     self.class_name, pprint.pformat(name))
@@ -1425,6 +1419,8 @@ class Model:
                     _log_init_debug(debug_flag,
                                     "%s new values are %s", name, self.__dict__[name].v)
 
+                plan.after(name)
+
             # --- Multi-variable iterative group ---
             else:
                 debug_flag = sys_debug or (name in self.debug_equations)
@@ -1432,9 +1428,7 @@ class Model:
                 for vv in name:
                     instance = self.__dict__[vv]
 
-                    if eval_discrete and instance.discrete is not None:
-                        _eval_discrete(instance, self.config.allow_adjust,
-                                       self.config.adjust_lower, self.config.adjust_upper)
+                    plan.before(vv, self.calls.ia_args.get(vv, ()), allowed=name)
 
                     if instance.v_str is not None and vv in self.calls.ia:
                         _log_init_debug(debug_flag, "%s: v_str = %s", vv, instance.v_str)
@@ -1447,10 +1441,15 @@ class Model:
 
                         instance.v[:] = self.calls.ia[vv](*self.ia_args[vv])
 
+                plan.before('_'.join(name), self.calls.ii_args.get('_'.join(name), ()),
+                            allowed=name)
                 _log_init_debug(debug_flag,
                                 "\n%s: entering <%s> iterative init",
                                 self.class_name, pprint.pformat(name))
                 self.solve_iter(name, kwargs)
+
+                for vv in name:
+                    plan.after(vv)
 
                 for vv in name:
                     _log_init_debug(debug_flag,
@@ -1551,46 +1550,6 @@ class Model:
         """
 
         self.debug_equations.append(var_name)
-
-
-def _eval_discrete(instance, allow_adjust=True,
-                   adjust_lower=False, adjust_upper=False):
-    """
-    Evaluate discrete components associated with a variable instance.
-    Calls ``check_var()`` on the discrete components.
-
-    For variables associated with limiters, limiters need to be evaluated
-    before variable initialization.
-    However, if any limit is hit, initialization is likely to fail.
-
-    Parameters
-    ----------
-    instance : BaseVar
-        instance of a variable
-    allow_adjust : bool, optional
-        True to enable overall adjustment
-    adjust_lower : bool, optional
-        True to adjust lower limits to the input values
-    adjust_upper : bool, optional
-        True to adjust upper limits to the input values
-
-    """
-
-    if not isinstance(instance.discrete, (list, tuple, set)):
-        dlist = (instance.discrete,)
-    else:
-        dlist = instance.discrete
-    for d in dlist:
-        d.check_var(allow_adjust=allow_adjust,
-                    adjust_lower=adjust_lower,
-                    adjust_upper=adjust_upper,
-                    is_init=True,
-                    )
-        d.check_eq(allow_adjust=allow_adjust,
-                   adjust_lower=adjust_lower,
-                   adjust_upper=adjust_upper,
-                   is_init=True,
-                   )
 
 
 def to_jit(func: Union[Callable, None],

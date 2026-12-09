@@ -194,6 +194,11 @@ class VarService(ConstService):
         True if this VarService depends on previously defined VarService and
         should be evaluated in sequence. False if this VarService only uses known
         variables.
+    init_previous : bool, optional, default to False
+        Use the service value computed before initialization as a seed during
+        both initialization passes. Only use for a declared feedback loop that
+        cannot be ordered as an acyclic dependency. The steady-state equations
+        must still be checked for consistency after initialization.
 
     Examples
     --------
@@ -243,6 +248,7 @@ class VarService(ConstService):
                  info: Optional[str] = None,
                  unit: Optional[str] = None,
                  sequential: Optional[bool] = True,
+                 init_previous: bool = False,
                  ):
 
         super().__init__(name=name,
@@ -253,6 +259,9 @@ class VarService(ConstService):
                          v_str=v_str,
                          v_numeric=v_numeric)
         self.sequential = sequential
+        # Break an explicitly identified initialization feedback loop using
+        # the value computed before the current pass.
+        self.init_previous = init_previous
 
     def snapshot_init(self):
         """No-op: VarService is recomputed each step."""
