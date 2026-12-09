@@ -10,6 +10,12 @@
 
 The APIs before v3.0.0 are in beta and may change without prior notice.
 
+## Unreleased
+
+- Validate initialization dependencies of Observable values, discrete flags,
+  and limiter bounds. Custom models with cyclic flag dependencies or missing
+  iterative initialization expressions now raise `ValueError` during prepare.
+
 ## v2.0 Notes
 
 ### v2.0.0 (2026-03-11)

@@ -94,6 +94,10 @@ class Discrete:
         """
         return [f'{self.name}_{flag}' for flag in self.export_flags]
 
+    def init_inputs(self):
+        """Inputs that must be ready before checking this discrete at init."""
+        return (*self.input_list, *self.param_list)
+
     def get_tex_names(self):
         """
         Return tex_names of exported flags.

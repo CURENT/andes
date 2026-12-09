@@ -17,7 +17,9 @@ class InitPass:
         self.local = set(model.cache.all_vars) | set(model.observables)
         self.ready = set()
         self.services_done = set()
+        self.services_active = set()
         self.discretes_done = set()
+        self.discretes_active = set()
         self.flags = {flag: discrete for discrete in model.discrete.values()
                       for flag in discrete.get_names()}
         if constrained:
@@ -46,44 +48,52 @@ class InitPass:
             raise ValueError(f'{self.model.class_name}: {consumer} reads '
                              f'uninitialized {name}')
 
-    def service(self, name, path=()):
+    def service(self, name):
         if name in self.services_done:
             return
-        if name in path:
-            raise ValueError(f'{self.model.class_name}: service cycle '
-                             f'{path + (name,)}')
+        if name in self.services_active:
+            raise ValueError(f'{self.model.class_name}: service cycle at {name}')
         service = self.model.services_var[name]
         if service.init_previous or service.v_numeric is not None:
             self.services_done.add(name)
             return
-        for arg in self.model.calls.s_args[name]:
-            self._require(arg, f'service {name}')
-            if arg in self.model.services_var:
-                self.service(arg, path + (name,))
-        self.model.get_inputs(refresh=True)
-        service.v[:] = self.model.calls.s[name](*self.model.s_args[name])
-        self.services_done.add(name)
+        self.services_active.add(name)
+        try:
+            for arg in self.model.calls.s_args[name]:
+                self._require(arg, f'service {name}')
+                if arg in self.model.services_var:
+                    self.service(arg)
+                elif arg in self.flags:
+                    self.discrete(self.flags[arg])
+            self.model.get_inputs(refresh=True)
+            service.v[:] = self.model.calls.s[name](*self.model.s_args[name])
+            self.services_done.add(name)
+        finally:
+            self.services_active.remove(name)
 
     def discrete(self, discrete):
         if discrete in self.discretes_done:
             return
-        for inp in discrete.input_list:
-            if isinstance(inp, BaseVar):
-                self._require(inp.name, f'discrete {discrete.name}')
-            elif isinstance(inp, VarService):
-                self.service(inp.name)
-        for param in discrete.param_list:
-            if isinstance(param, VarService):
-                self.service(param.name)
-        discrete.check_var(allow_adjust=self.model.config.allow_adjust,
-                           adjust_lower=self.model.config.adjust_lower,
-                           adjust_upper=self.model.config.adjust_upper,
-                           is_init=True)
-        discrete.check_eq(allow_adjust=self.model.config.allow_adjust,
-                          adjust_lower=self.model.config.adjust_lower,
-                          adjust_upper=self.model.config.adjust_upper,
-                          is_init=True)
-        self.discretes_done.add(discrete)
+        if discrete in self.discretes_active:
+            raise ValueError(f'{self.model.class_name}: discrete cycle at {discrete.name}')
+        self.discretes_active.add(discrete)
+        try:
+            for inp in discrete.init_inputs():
+                if isinstance(inp, BaseVar):
+                    self._require(inp.name, f'discrete {discrete.name}')
+                elif isinstance(inp, VarService):
+                    self.service(inp.name)
+            discrete.check_var(allow_adjust=self.model.config.allow_adjust,
+                               adjust_lower=self.model.config.adjust_lower,
+                               adjust_upper=self.model.config.adjust_upper,
+                               is_init=True)
+            discrete.check_eq(allow_adjust=self.model.config.allow_adjust,
+                              adjust_lower=self.model.config.adjust_lower,
+                              adjust_upper=self.model.config.adjust_upper,
+                              is_init=True)
+            self.discretes_done.add(discrete)
+        finally:
+            self.discretes_active.remove(discrete)
 
     def before(self, consumer, args, allowed=()):
         """Resolve every local input before the initializer reads it."""

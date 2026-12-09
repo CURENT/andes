@@ -719,46 +719,37 @@ from andes.thirdparty.npfunc import *                               # NOQA
         for name in self.parent.observables:
             init_vars[name] = self.inputs_dict[name]
 
-        # Expand service reads into the variables on which they depend. A
-        # declared feedback service deliberately uses its pre-pass value.
-        service_deps = {}
+        flag_discretes = {flag: disc for disc in self.parent.discrete.values()
+                          for flag in disc.get_names()}
+        sources = {}
 
-        def service_inputs(name, path=()):
-            if name in service_deps:
-                return service_deps[name]
-            if name in path:
-                raise ValueError(f'{self.class_name}: circular service dependency {path + (name,)}')
-            service = self.parent.services_var[name]
-            if service.init_previous:
-                service_deps[name] = ()
-                return service_deps[name]
-            inputs = []
-            for symbol in self.s_syms[name].free_symbols:
-                arg = str(symbol)
-                if arg in init_vars:
-                    inputs.append(arg)
-                elif arg in self.parent.services_var:
-                    inputs.extend(service_inputs(arg, path + (name,)))
-            service_deps[name] = tuple(dict.fromkeys(inputs))
-            return service_deps[name]
+        def source_vars(symbol, path=()):
+            """Expand a service or flag into its local variable inputs."""
+            if symbol in init_vars:
+                return (symbol,)
+            if symbol in sources:
+                return sources[symbol]
+            if symbol in path:
+                raise ValueError(f'{self.class_name}: initialization dependency cycle '
+                                 f'{path + (symbol,)}')
+            next_path = path + (symbol,)
+            found = []
+            if symbol in self.parent.services_var:
+                if not self.parent.services_var[symbol].init_previous:
+                    for arg in sorted(self.s_syms[symbol].free_symbols, key=lambda s: s.name):
+                        found.extend(source_vars(str(arg), next_path))
+            elif symbol in flag_discretes:
+                for inp in flag_discretes[symbol].init_inputs():
+                    if isinstance(inp, (BaseVar, VarService)):
+                        found.extend(source_vars(inp.name, next_path))
+            sources[symbol] = tuple(dict.fromkeys(found))
+            return sources[symbol]
 
-        for name in self.parent.services_var:
-            service_inputs(name)
-
-        # --- build flag_deps: flag_symbol_name → [input var names] ---
-        flag_deps = {}
-        for disc_name, disc in self.parent.discrete.items():
-            dep_var_names = []
-            for inp in disc.input_list:
-                if isinstance(inp, BaseVar) and inp.name in init_vars:
-                    dep_var_names.append(inp.name)
-                elif isinstance(inp, VarService):
-                    dep_var_names.extend(service_deps[inp.name])
-            for param in disc.param_list:
-                if isinstance(param, VarService):
-                    dep_var_names.extend(service_deps[param.name])
-            for flag_name in disc.get_names():
-                flag_deps[flag_name] = tuple(dict.fromkeys(dep_var_names))
+        service_deps = {name: source_vars(name) for name in self.parent.services_var}
+        discrete_deps = {disc: tuple(dict.fromkeys(
+            dep for inp in disc.init_inputs() if isinstance(inp, (BaseVar, VarService))
+            for dep in source_vars(inp.name))) for disc in self.parent.discrete.values()}
+        flag_deps = {flag: discrete_deps[disc] for flag, disc in flag_discretes.items()}
 
         # --- convert DAE variables to symbols ---
         for name, instance in self.cache.all_vars.items():
@@ -801,6 +792,17 @@ from andes.thirdparty.npfunc import *                               # NOQA
         for name, instance in self.cache.vars_int.items():
             if instance.deps is not None:
                 deps[name].extend(instance.deps)
+
+        # Attached checks run with their owner's value. Their other inputs,
+        # including variable bounds, must be initialized before that owner.
+        for name in init_vars:
+            attached = self.parent.__dict__[name].discrete
+            if attached is None:
+                continue
+            for disc in (attached if isinstance(attached, (list, tuple, set)) else (attached,)):
+                for dep in discrete_deps[disc]:
+                    if dep != name and dep not in deps[name]:
+                        deps[name].append(dep)
 
         # resolve dependency
         self.init_seq = resolve_deps(deps)

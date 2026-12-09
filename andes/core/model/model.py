@@ -1543,46 +1543,6 @@ class Model:
         self.debug_equations.append(var_name)
 
 
-def _eval_discrete(instance, allow_adjust=True,
-                   adjust_lower=False, adjust_upper=False):
-    """
-    Evaluate discrete components associated with a variable instance.
-    Calls ``check_var()`` on the discrete components.
-
-    For variables associated with limiters, limiters need to be evaluated
-    before variable initialization.
-    However, if any limit is hit, initialization is likely to fail.
-
-    Parameters
-    ----------
-    instance : BaseVar
-        instance of a variable
-    allow_adjust : bool, optional
-        True to enable overall adjustment
-    adjust_lower : bool, optional
-        True to adjust lower limits to the input values
-    adjust_upper : bool, optional
-        True to adjust upper limits to the input values
-
-    """
-
-    if not isinstance(instance.discrete, (list, tuple, set)):
-        dlist = (instance.discrete,)
-    else:
-        dlist = instance.discrete
-    for d in dlist:
-        d.check_var(allow_adjust=allow_adjust,
-                    adjust_lower=adjust_lower,
-                    adjust_upper=adjust_upper,
-                    is_init=True,
-                    )
-        d.check_eq(allow_adjust=allow_adjust,
-                   adjust_lower=adjust_lower,
-                   adjust_upper=adjust_upper,
-                   is_init=True,
-                   )
-
-
 def to_jit(func: Union[Callable, None],
            parallel: bool = False,
            cache: bool = False,

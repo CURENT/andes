@@ -340,6 +340,18 @@ class CodegenManager:
         pycode = import_pycode(user_pycode_path=user_pycode_path)
 
         if pycode:
+            # Older pycode has the same model names but lacks functions added
+            # for individual non-sequential services. Regenerate it before
+            # attempting to expand any model calls.
+            for model in self.system.models.values():
+                module = pycode.__dict__.get(model.class_name)
+                if module is None:
+                    continue
+                if any(f'{service.name}_svc' not in module.__dict__
+                       for service in model.services.values() if service.v_str is not None):
+                    logger.info('Generated pycode is outdated; regenerating.')
+                    self.system.with_calls = False
+                    return False
             try:
                 self._expand_pycode(pycode)
                 loaded = True
