@@ -55,19 +55,22 @@ class HYGOVData(TGBaseData):
         self.Tg = NumParam(info='Servo time constant',
                            default=0.05,
                            tex_name='T_g')
+        # `Dt` multiplies the gate `LAG_y`, which is already in system base
         self.Dt = NumParam(info='Turbine damping coefficient',
                            default=0.0,
                            tex_name='D_t',
-                           power=True,
                            )
         self.qNL = NumParam(info='No-load flow at nominal head',
                             default=0.1,
                             tex_name='q_{NL}',
                             power=True,
                             )
+        # `Tw` is defined at rated flow, and the flow `q_y` is in system base
         self.Tw = NumParam(info='Water inertia time constant constant',
                            default=1,
-                           tex_name='T_w')
+                           tex_name='T_w',
+                           ipower=True,
+                           )
         self.At = NumParam(info='Turbine gain',
                            default=1,
                            tex_name='A_t')
@@ -152,6 +155,8 @@ class HYGOVModel(TGBase):
         self.gr = ConstService(v_str='1/r',
                                tex_name='1/r',
                                )
+        self.tf_positive = ConstService(v_str='Indicator(Tf > 0)',
+                                        info='Nonzero filter time constant')
         self.ratel = ConstService(v_str='- VELM - gr',
                                   tex_name='rate_l',
                                   )
@@ -190,12 +195,15 @@ class HYGOVModel(TGBase):
                            unit='rad',
                            v_str='q0',
                            tex_name=r'\delta',
-                           e_str='LG_y')
+                           # With a dynamic filter, integrate the desired gate
+                           # itself so its position and rate can be limited.
+                           # Keep the direct feedthrough when Tf is zero.
+                           e_str='LG_y / tr + tf_positive * gr * (pd - LG_y) / (Tf + 1 - tf_positive)')
 
-        self.dgl = VarService(tex_name='dg_{lower}', info='dg lower limit',
-                              v_str='- VELM - gr * LG_y',)
-        self.dgu = VarService(tex_name='dg_{upper}', info='dg upper limit',
-                              v_str='VELM - gr * LG_y',)
+        self.dgl = VarService(tex_name='dg_{lower}', info='dg lower rate limit',
+                              v_str='- VELM - (1 - tf_positive) * gr * LG_y')
+        self.dgu = VarService(tex_name='dg_{upper}', info='dg upper rate limit',
+                              v_str='VELM - (1 - tf_positive) * gr * LG_y')
         self.dg_lim = AntiWindupRate(u=self.gtpos, lower=self.GMIN, upper=self.GMAX,
                                      rate_lower=self.dgl, rate_upper=self.dgu,
                                      tex_name='lim_{dg}',
@@ -206,7 +214,7 @@ class HYGOVModel(TGBase):
                         unit='p.u.',
                         tex_name="dg",
                         v_str='q0',
-                        e_str='gtpos + gr * LG_y - dg',
+                        e_str='gtpos + (1 - tf_positive) * gr * LG_y - dg',
                         )
 
         self.LAG = Lag(u=self.dg,
