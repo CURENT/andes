@@ -197,12 +197,15 @@ class ESST4BModel(ExcBase):
         self.VBMIN = dummify(-9999)
         self.VGMIN = dummify(-9999)
 
+        # `VBMAX` can be active at steady state, so it is not adjusted to the
+        # initial `VE * FEX_y`. The inner loop output makes up the difference.
         self.VB = GainLimiter(u='VE*FEX_y',
                               K=1,
                               R=1,
                               upper=self.VBMAX,
                               lower=self.VBMIN,
                               no_lower=True,
+                              allow_adjust=False,
                               info='VB with limiter',
                               )
 
