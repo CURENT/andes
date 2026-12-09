@@ -142,3 +142,30 @@ class TestHYGOV(unittest.TestCase):
 
         np.testing.assert_allclose(omega1, omega2, atol=1e-6)
         np.testing.assert_allclose(pout1, pout2, atol=1e-6)
+
+    def test_desired_gate_limits(self):
+        """Gate position and velocity limits apply to the block output."""
+        params = dict(HYGOV_PARAMS, VELM=0.01, GMIN=0.66)
+        ss, t, _, _ = run_hygov(50.0, params, tf=3.0)
+        self.assertEqual(ss.exit_code, 0)
+
+        gate = np.array(ss.dae.ts.y[:, ss.HYGOV.dg.a[0]])
+        rate_limit = ss.HYGOV.VELM.v[0]
+        lower_limit = ss.HYGOV.GMIN.v[0]
+
+        self.assertGreater(gate[0] - gate[-1], 0.001)
+        self.assertGreaterEqual(np.min(gate), lower_limit - 1e-5)
+        dt = np.diff(t)
+        active = (dt > 1e-8) & (t[:-1] > 1.01)
+        self.assertLessEqual(np.max(np.abs(np.diff(gate)[active] / dt[active])),
+                             rate_limit + 1e-4)
+
+    def test_zero_filter_time_constant(self):
+        """The zero-time filter remains a direct feedthrough during TDS."""
+        params = dict(HYGOV_PARAMS, Tf=0.0)
+        ss, _, _, pout = run_hygov(50.0, params, tf=2.0)
+
+        self.assertEqual(ss.exit_code, 0)
+        self.assertTrue(ss.TDS.test_ok)
+        self.assertTrue(np.isfinite(pout).all())
+        np.testing.assert_allclose(ss.HYGOV.LG_y.v, ss.HYGOV.pd.v)

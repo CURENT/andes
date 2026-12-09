@@ -155,6 +155,8 @@ class HYGOVModel(TGBase):
         self.gr = ConstService(v_str='1/r',
                                tex_name='1/r',
                                )
+        self.tf_positive = ConstService(v_str='Indicator(Tf > 0)',
+                                        info='Nonzero filter time constant')
         self.ratel = ConstService(v_str='- VELM - gr',
                                   tex_name='rate_l',
                                   )
@@ -193,12 +195,15 @@ class HYGOVModel(TGBase):
                            unit='rad',
                            v_str='q0',
                            tex_name=r'\delta',
-                           e_str='LG_y / tr')
+                           # With a dynamic filter, integrate the desired gate
+                           # itself so its position and rate can be limited.
+                           # Keep the direct feedthrough when Tf is zero.
+                           e_str='LG_y / tr + tf_positive * gr * (pd - LG_y) / (Tf + 1 - tf_positive)')
 
-        self.dgl = VarService(tex_name='dg_{lower}', info='dg lower limit',
-                              v_str='- VELM - gr * LG_y',)
-        self.dgu = VarService(tex_name='dg_{upper}', info='dg upper limit',
-                              v_str='VELM - gr * LG_y',)
+        self.dgl = VarService(tex_name='dg_{lower}', info='dg lower rate limit',
+                              v_str='- VELM - (1 - tf_positive) * gr * LG_y')
+        self.dgu = VarService(tex_name='dg_{upper}', info='dg upper rate limit',
+                              v_str='VELM - (1 - tf_positive) * gr * LG_y')
         self.dg_lim = AntiWindupRate(u=self.gtpos, lower=self.GMIN, upper=self.GMAX,
                                      rate_lower=self.dgl, rate_upper=self.dgu,
                                      tex_name='lim_{dg}',
@@ -209,7 +214,7 @@ class HYGOVModel(TGBase):
                         unit='p.u.',
                         tex_name="dg",
                         v_str='q0',
-                        e_str='gtpos + gr * LG_y - dg',
+                        e_str='gtpos + (1 - tf_positive) * gr * LG_y - dg',
                         )
 
         self.LAG = Lag(u=self.dg,
