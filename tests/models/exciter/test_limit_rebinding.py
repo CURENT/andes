@@ -8,6 +8,21 @@ import andes
 
 class TestExciterLimitRebinding(unittest.TestCase):
 
+    def test_rebinding_bound_invalidates_generated_init_order(self):
+        ss = andes.System(no_undill=True, no_output=True, default_config=True)
+        exc = ss.IEEEX1
+        original = exc.get_md5()
+        exc.calls.md5 = original
+        self.assertNotIn('IEEEX1', ss.codegen._find_stale_models())
+
+        exc.LA.set_limits(exc.VRTMIN, exc.VRMAX)
+        self.assertNotEqual(exc.get_md5(), original)
+        self.assertIn('IEEEX1', ss.codegen._find_stale_models())
+
+        exc.LA.set_limits(exc.VRTMIN, exc.VRTMAX)
+        self.assertEqual(exc.get_md5(), original)
+        self.assertNotIn('IEEEX1', ss.codegen._find_stale_models())
+
     def test_inherited_models_warn_on_direct_bound_assignment(self):
         ss = andes.System(no_undill=True, no_output=True, default_config=True)
         for name in ('ESDC1A', 'EXAC2', 'IEEEX1'):

@@ -1151,7 +1151,7 @@ class Model:
 
     def get_md5(self):
         """
-        Return the md5 hash of concatenated equation strings.
+        Return the checksum of model definitions used to generate pycode.
         """
         import hashlib
         md5 = hashlib.md5()
@@ -1192,6 +1192,15 @@ class Model:
         for name, item in self.discrete.items():
             md5.update(str(name).encode())
             md5.update(str(','.join(item.export_flags)).encode())
+            # Generated initialization order depends on both sides of each
+            # discrete check. A bound rewire must invalidate cached pycode.
+            for role, operands in (('inputs', item.input_list),
+                                   ('bounds', item.param_list)):
+                signature = tuple((type(operand).__module__,
+                                   type(operand).__qualname__,
+                                   str(getattr(operand, 'name', None)))
+                                  for operand in operands)
+                md5.update(repr((role, signature)).encode())
 
         return md5.hexdigest()
 
