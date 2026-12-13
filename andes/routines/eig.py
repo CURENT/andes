@@ -110,7 +110,7 @@ class EIG(BaseRoutine):
         if len(self.dead_algeb_idx) > 0:
             fx, fy, gx, gy = self._eliminate_algebs(fx, fy, gx, gy)
 
-        # Regularize dead columns (variables absent from all equations)
+        # Regularize any remaining near-zero columns of the algebraic block
         self._regularize_dead_columns(gy)
 
         self.As = self._reduce(fx, fy, gx, gy, Tf, dense=dense)
@@ -154,7 +154,14 @@ class EIG(BaseRoutine):
         States with ``Tf=0`` satisfy ``0 = f(x, y)`` — algebraic, not
         differential.  This method moves their equation rows from
         ``(fx, fy)`` into an expanded ``(gx, gy)`` and returns reduced
-        Jacobians for the remaining (non-zero-Tf) differential states.
+        Jacobians for the remaining differential states.
+
+        If a zero-Tf variable z occurs only in a single differential
+        equation for y, its column in the generalized eigenproblem has
+        one constant entry. Expanding the determinant along that column
+        removes the equation for y and the column for z without changing
+        any finite eigenvalues. Fold y in place of z when the equation
+        for z constrains y (e.g. a lag with both time constants zero).
 
         Parameters
         ----------
@@ -167,32 +174,49 @@ class EIG(BaseRoutine):
         -------
         fx', fy', gx', gy' : spmatrix
             Restructured Jacobians (n'×n', n'×m', m'×n', m'×m')
-            where n' = n - nz, m' = m + nz.
+            where n' is the number of remaining differential states
+            and m' = m + nz.
         Tf' : np.ndarray
-            Time constants for non-zero-Tf states only.
+            Time constants for the remaining differential states.
         """
         n = fx.size[0]
         zs = self.zstate_idx
 
         nz_mask = np.ones(n, dtype=bool)
         nz_mask[zs] = False
+
+        # For 0 = u - y, y' = z, retain the constraint and fold y instead of z.
+        folded_cols = zs.copy()
+        for k, z in enumerate(zs.tolist()):
+            if any(gx[:, z].V):
+                continue
+            col = fx[:, z]
+            rows = [i for i, v in zip(col.I, col.V) if v != 0]
+            if len(rows) != 1:
+                continue
+            y = rows[0]
+            if nz_mask[y] and fx[z, y] != 0:
+                folded_cols[k] = y
+                nz_mask[y] = False
+
         nz_idx = np.where(nz_mask)[0]
 
         # Selection matrices for non-zero-Tf states (rows/cols of fx)
         Sx, Sx_T = self._selection_matrices(list(nz_idx), n)
-        # Selection matrices for zero-Tf states (rows/cols of fx)
-        Sz, Sz_T = self._selection_matrices(list(zs), n)
+        # Keep the zero-Tf equations but select the variables they constrain.
+        Sz, _ = self._selection_matrices(list(zs), n)
+        _, Sy_T = self._selection_matrices(list(folded_cols), n)
 
         # Build expanded Jacobians:
         #   fx' = Sx * fx * Sx_T                        (n' x n')
-        #   fy' = [Sx * fy | Sx * fx * Sz_T]            (n' x m')
+        #   fy' = [Sx * fy | Sx * fx * Sy_T]            (n' x m')
         #   gx' = [gx * Sx_T ; Sz * fx * Sx_T]          (m' x n')
-        #   gy' = [[gy, gx * Sz_T], [Sz * fy, Sz * fx * Sz_T]]  (m' x m')
+        #   gy' = [[gy, gx * Sy_T], [Sz * fy, Sz * fx * Sy_T]]  (m' x m')
 
         fx_new = Sx * fx * Sx_T                     # n' x n'
 
         fy_left = Sx * fy                           # n' x m
-        fy_right = Sx * fx * Sz_T                   # n' x nz
+        fy_right = Sx * fx * Sy_T                   # n' x nz
         fy_new = sparse([[fy_left], [fy_right]])    # n' x (m + nz)
 
         gx_top = gx * Sx_T                          # m  x n'
@@ -200,9 +224,9 @@ class EIG(BaseRoutine):
         gx_new = sparse([gx_top, gx_bot])           # (m + nz) x n'
 
         gy_new = sparse([[gy,       Sz * fy],       # (m + nz) x (m + nz)
-                         [gx * Sz_T, Sz * fx * Sz_T]])
+                         [gx * Sy_T, Sz * fx * Sy_T]])
 
-        # Keep only non-zero-Tf state names
+        # Keep names aligned with the remaining differential states.
         self.x_name = self.x_name[nz_idx]
         self.x_tex_name = self.x_tex_name[nz_idx]
 
@@ -415,15 +439,11 @@ class EIG(BaseRoutine):
         """
         Regularize algebraic variables with near-zero ``gy`` columns.
 
-        A near-zero column means the variable does not appear in any
-        algebraic equation.  Setting its diagonal to 1.0 makes ``gy``
-        non-singular and forces the variable's perturbation to zero
-        in the Schur complement, which is physically correct for an
-        unconstrained variable.
-
-        This handles the complementary case to ``find_dead_algebs``
-        (dead rows).  Typical cause: a zero-Tf state whose
-        self-coupling vanishes (e.g. ``Lag2ndOrd.x`` with ``T1=0``).
+        This is a fallback for near-zero columns remaining after folding
+        zero-Tf states and eliminating dead rows. A variable that only
+        drives a differential equation can still enforce a constraint
+        through its own equation. Handle that case in ``_fold_zstates``
+        before adding a diagonal entry here.
         """
         col_norms = self._sparse_col_norms(gy)
         dead_cols = np.where(col_norms < self.config.gy_tol)[0]
