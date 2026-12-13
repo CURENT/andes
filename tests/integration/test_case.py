@@ -146,6 +146,23 @@ class TestKundur2AreaEIG(unittest.TestCase):
         ss.EIG.run()
 
 
+class TestIEEE39EIG(unittest.TestCase):
+
+    def test_ieeest_zero_filter_constants(self):
+        """The ten IEEEST filters with A1 = A2 = 0 add no dynamic modes."""
+        ss = andes.run(
+            get_case('ieee39/ieee39_full.xlsx'),
+            routine='eig',
+            default_config=True,
+            no_output=True,
+        )
+
+        # The unreduced generalized eigenproblem has 150 finite eigenvalues.
+        self.assertEqual(len(ss.EIG.mu), 150)
+        self.assertEqual(ss.EIG.n_positive, 0)
+        self.assertEqual(len(ss.EIG.x_name), len(ss.EIG.mu))
+
+
 class TestKundur2AreaPSSE(unittest.TestCase):
     """
     Test Kundur's 2-area system in PSS/E format
