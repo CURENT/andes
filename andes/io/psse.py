@@ -606,6 +606,8 @@ def _parse_line(raw, system, cfg):
             'rate_a': data[cols['rate_a']],
             'rate_b': data[cols['rate_b']],
             'rate_c': data[cols['rate_c']],
+            # R, X and B are in p.u. on the system base
+            'Sn': system.config.mva,
             'Vn1': system.Bus.get(src='Vn', idx=data[cols['bus1']], attr='v'),
             'Vn2': system.Bus.get(src='Vn', idx=data[cols['bus2']], attr='v'),
         }
