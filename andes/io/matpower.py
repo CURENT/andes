@@ -269,14 +269,16 @@ def mpc2system(mpc: dict, system) -> bool:
 
         status = int(data[10])
 
-        if (data[8] == 0.0) or (data[8] == 1.0 and data[9] == 0.0):
+        # a ratio of 0 means 1.0 in MATPOWER; the angle applies either way
+        ratio = data[8] if data[8] != 0.0 else 1.0
+        if ratio == 1.0 and data[9] == 0.0:
             # not a transformer
             tf = False
             tap_raio = 1
             phase_shift = 0
         else:
             tf = True
-            tap_raio = data[8]
+            tap_raio = ratio
             phase_shift = data[9] * deg2rad
 
         vf = system.Bus.Vn.v[system.Bus.idx2uid(fbus)]
