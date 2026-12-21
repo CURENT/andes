@@ -1318,6 +1318,12 @@ class Model:
             seq_str = ' -> '.join([str(i) for i in self.calls.init_seq])
             logger.debug('\n'.join(wrap(seq_str, 70)))
 
+            # Values that other models wrote into `v_str_add` variables before
+            # this model, such as `vcomp` of IEEEVC in the exciter `v`.
+            # Each pass adds its own part to these values once.
+            v_str_add_base = [(var, var.v.copy()) for var in self.cache.all_vars.values()
+                              if var.v_str_add]
+
             # ---- Pass 1: Unconstrained (no discrete evaluation) ----
             logger.debug("%s: Pass 1 — unconstrained", self.class_name)
             self._run_init_pass(kwargs, sys_debug, eval_discrete=False)
@@ -1327,6 +1333,9 @@ class Model:
                 d.save_unconstrained()
 
             InitPass.seed_flags(self)
+
+            for var, base in v_str_add_base:
+                var.v[:] = base
 
             # ---- Pass 2: Constrained (with discrete evaluation) ----
             logger.debug("%s: Pass 2 — with discrete evaluation", self.class_name)
@@ -1387,8 +1396,9 @@ class Model:
                         _log_init_debug(debug_flag, "%s: assign (=)", name)
                         instance.v[:] = self.calls.ia[name](*self.ia_args[name])
                     else:
-                        _log_init_debug(debug_flag, "%s: reset-and-add (+=)", name)
-                        instance.v[:] = 0
+                        # in-place add: other models, such as voltage compensators,
+                        # can set part of `v` before this model
+                        _log_init_debug(debug_flag, "%s: in-place add (+=)", name)
                         instance.v[:] += self.calls.ia[name](*self.ia_args[name])
 
                     arg_print[name] = instance.v
