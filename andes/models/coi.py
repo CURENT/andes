@@ -40,7 +40,8 @@ class COIModel(Model):
 
         self.M = ExtParam(model='SynGen', src='M',
                           indexer=self.SynGenIdx, export=False,
-                          info='Linearly stored SynGen.M',
+                          info='Linearly stored SynGen.M in system base',
+                          sys_base=True,
                           )
 
         self.wgen = ExtState(model='SynGen',

@@ -696,6 +696,9 @@ class ExtParam(NumParam):
     vtype : type, optional, default to float
         Type of each element to be retrieved. Can be ``str`` if the ExtParam is used
         to access an ``IdxParam``.
+    sys_base : bool, optional, default to False
+        If True, retrieve the value again after per-unit conversion so that ``v`` is
+        in system base. By default, a parameter linked from a group has the input value.
 
     Attributes
     ----------
@@ -709,10 +712,12 @@ class ExtParam(NumParam):
                  vtype=float,
                  allow_none=False,
                  default=0.0,
+                 sys_base=False,
                  **kwargs):
         super().__init__(**kwargs)
         self.model = model
         self.src = src
+        self.sys_base = sys_base
         self.indexer = indexer
         self.vtype = vtype
         self.parent_model = None   # parent model instance

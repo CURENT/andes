@@ -282,11 +282,13 @@ class REPCA1Model(Model):
         self.r = ExtParam(model='ACLine', src='r', indexer=self.line, export=False,
                           allow_none=True,
                           info='Retrieved Line.r', vtype=float, default=1.0,
+                          sys_base=True,
                           )
 
         self.x = ExtParam(model='ACLine', src='x', indexer=self.line, export=False,
                           allow_none=True,
                           info='Retrieved Line.x', vtype=float, default=1.0,
+                          sys_base=True,
                           )
 
         self.v1 = ExtAlgeb(model='ACLine', src='v1', indexer=self.line, tex_name='V_1',

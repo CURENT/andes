@@ -304,7 +304,8 @@ class System:
         self._check_setpoints()
 
         # === no device addition or removal after this point ===
-        self.calc_pu_coeff()   # calculate parameters in system per units
+        if not self.calc_pu_coeff():
+            ret = False
         self.store_existing()  # store models with routine flags
 
         # assign address at the end before adding devices and processing parameters
@@ -736,9 +737,12 @@ class System:
                 if var.check_init is False:
                     self.no_check_init.extend(var.a)
 
-    def link_ext_param(self, model=None):
+    def link_ext_param(self, model=None, *, sys_base_only=False):
         """
         Retrieve values for ``ExtParam`` for the given models.
+
+        Set ``sys_base_only=True`` after per-unit conversion to refresh only
+        parameters that request system-base values.
         """
         if model is None:
             models = self.models
@@ -747,8 +751,9 @@ class System:
 
         ret = True
         for model in models.values():
-            # get external parameters with `link_external` and then calculate the pu coeff
             for instance in model.params_ext.values():
+                if sys_base_only and not instance.sys_base:
+                    continue
                 ext_name = instance.model
 
                 # '__self__' is a sentinel for self-referencing ExtParam
@@ -772,8 +777,8 @@ class System:
         """
         Perform per unit value conversion.
 
-        This function calculates the per unit conversion factors, stores input
-        parameters to `vin`, and perform the conversion.
+        Calculate the conversion factors and convert input values from ``vin``
+        to system base. Return whether all system-base links were refreshed.
         """
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
         # `Sn`, `Vn` and `Zn` are the device bases
@@ -833,6 +838,8 @@ class System:
             # store coeffs and bases back in models.
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
+
+        return self.link_ext_param(sys_base_only=True)
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """
