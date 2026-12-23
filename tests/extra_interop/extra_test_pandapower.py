@@ -237,6 +237,22 @@ class TestComponentConverters(unittest.TestCase):
         if n_trans >= 1:
             self.assertEqual(len(ssp.trafo), n_trans)
 
+    def test_switched_shunt_before_power_flow(self):
+        sa = _load_case('ieee14/ieee14_shuntsw.json')
+        ssp = to_pandapower(sa, verify=False)
+        switched = ssp.shunt.set_index('name').loc[sa.ShuntSw.name.v]
+        np.testing.assert_allclose(switched.q_mvar, [-10.0, -15.0])
+
+    def test_line_and_switched_shunts(self):
+        """Cases with line shunts and switched shunts have the same power flow."""
+        for case in ('nordic44/N44_BC.raw', 'ieee14/ieee14_shuntsw.json'):
+            with self.subTest(case=case):
+                sa = _load_case(case)
+                sa.PFlow.run()
+                ssp = to_pandapower(sa, verify=False)
+                pp.runpp(ssp, init='dc', calculate_voltage_angles=True, numba=False)
+                np.testing.assert_allclose(ssp.res_bus.vm_pu, sa.Bus.v.v, atol=1e-5)
+
     def test_line_columns(self):
         ssp = self._prep_lines(self.sa14)
         for col in ['name', 'from_bus', 'to_bus', 'in_service',

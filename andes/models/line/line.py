@@ -248,6 +248,33 @@ class Line(LineData, Model):
 
         return np.array(self.idx.v)[self.istf]
 
+    def as_bus_shunts(self, shared_g):
+        """
+        Convert the line shunts to equivalent shunts at the terminal buses.
+
+        Used to export to formats without shunts at the ends of branches. The
+        charging ``b`` is not included because these formats support it.
+
+        Parameters
+        ----------
+        shared_g : array-like
+            The part of ``g`` to include for each line. Use ``self.g.v`` if the
+            format has no branch conductance.
+
+        Returns
+        -------
+        tuple of (list, np.ndarray, np.ndarray)
+            Bus idx, conductance and susceptance in system base, with all
+            ``bus1`` ends followed by all ``bus2`` ends. Offline lines have zeros.
+        """
+        u1 = self.ue.v / self.tap.v ** 2  # shunts at `bus1` are behind the tap
+        u2 = self.ue.v
+        half_g = 0.5 * np.asarray(shared_g)
+
+        return (list(self.bus1.v) + list(self.bus2.v),
+                np.hstack((u1 * (self.g1.v + half_g), u2 * (self.g2.v + half_g))),
+                np.hstack((u1 * self.b1.v, u2 * self.b2.v)))
+
     def build_ybus(self):
         """
         Build line contribution to the bus admittance matrix.

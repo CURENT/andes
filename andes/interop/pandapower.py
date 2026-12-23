@@ -358,17 +358,29 @@ def _to_pp_load(ssa, ssp, ssa_bus):
 
 def _to_pp_shunt(ssa, ssp, ssa_bus):
     """Create shunt in pandapower net"""
-    ssa_shunt = ssa.Shunt.as_df()
-    ssa_shunt['p_mw'] = ssa_shunt["g"] * ssp.sn_mva
-    ssa_shunt['q_mvar'] = ssa_shunt["b"] * (-1) * ssp.sn_mva
+    shunt_cols = ['name', 'in_service', 'g', 'b', 'idx']
+    dfs = [pd.DataFrame(dict(zip(shunt_cols, (mdl.name.v, mdl.u.v, g.v, b.v, mdl.bus.v))))
+           for mdl, g, b in ((ssa.Shunt, ssa.Shunt.g, ssa.Shunt.b),
+                             (ssa.ShuntSw, ssa.ShuntSw.geff, ssa.ShuntSw.beff))
+           if mdl.n > 0]
 
-    ssa_shunt['name'] = _rename(ssa_shunt['name'])
-    shunt_cols = ['name', 'u', 'p_mw', 'q_mvar', 'bus', 'Vn']
-    shunt_df = ssa_shunt[shunt_cols].reset_index(drop=True)
-    shunt_df.rename(inplace=True,
-                    columns={'u': 'in_service', 'bus': 'idx',
-                             'Vn': 'vn_kv'})
+    # line shunts; pandapower lines have `g`, but transformers do not
+    if ssa.Line.n > 0:
+        line_bus, g, b = ssa.Line.as_bus_shunts(shared_g=ssa.Line.g.v * ssa.Line.trans.v)
+        names = [f'{name} {end}' for end in ('bus1', 'bus2') for name in ssa.Line.name.v]
+        line_df = pd.DataFrame(dict(zip(shunt_cols, (names, 1, g, b, line_bus))))
+        line_df = line_df[(line_df['g'] != 0) | (line_df['b'] != 0)]
+        if len(line_df) > 0:
+            dfs.append(line_df)
+
+    shunt_df = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame(columns=shunt_cols)
+    shunt_df['name'] = _rename(shunt_df['name'])
     shunt_df['in_service'] = shunt_df['in_service'].astype('bool')
+    shunt_df['p_mw'] = shunt_df['g'] * ssp.sn_mva
+    shunt_df['q_mvar'] = shunt_df['b'] * (-1) * ssp.sn_mva
+    # `g` and `b` are in per unit on the bus voltage
+    shunt_df['vn_kv'] = ssa.Bus.get('Vn', shunt_df['idx'].tolist()) if len(shunt_df) > 0 else 0.0
+    shunt_df.drop(['g', 'b'], axis=1, inplace=True)
     shunt_df = shunt_df.merge(ssa_bus[['idx', 'bus']], on='idx', how='left')
     shunt_df['step'] = 1
     shunt_df['max_step'] = 1
