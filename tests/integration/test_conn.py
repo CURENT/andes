@@ -21,6 +21,7 @@ class TestConnMan(unittest.TestCase):
     def test_offline_bus_detected(self):
         """Bus 15 should be offline in the data."""
         self.assertEqual(self.ss.Bus.get(src='u', attr='v', idx=15), 0)
+        self.assertIn(self.ss.Bus.idx2uid(15), self.ss.Bus.islanded_buses)
 
     def test_dependent_devices_ue_zero(self):
         """Devices on offline bus should have ue=0 after setup."""
@@ -62,3 +63,27 @@ class TestConnMan(unittest.TestCase):
         # Should have island info populated
         self.assertIsInstance(ss.Bus.island_sets, list)
         self.assertIsInstance(ss.Bus.islands, list)
+
+
+class TestIsolatedBuses(unittest.TestCase):
+
+    def test_parallel_lines_and_unconnected_buses(self):
+        ss = andes.System(default_config=True, no_output=True)
+        for idx in (10, 20, 30, 40):
+            ss.add('Bus', idx=idx)
+        ss.add('Slack', idx=1, bus=20)
+        for idx in (1, 2):
+            ss.add('Line', idx=idx, bus1=30, bus2=20, x=0.1)
+        self.assertTrue(ss.setup())
+
+        ss.Line.set_status(1, 0)
+        ss.conn.check_connectivity(info=False)
+        self.assertEqual(ss.Bus.islanded_buses, [0, 3])
+        self.assertEqual(ss.Bus.islanded_a.tolist(), [0, 3])
+        self.assertEqual(ss.Bus.islanded_v.tolist(), [4, 7])
+
+        ss.Line.set_status(2, 0)
+        ss.conn.check_connectivity(info=False)
+        self.assertEqual(ss.Bus.islanded_buses, [0, 1, 2, 3])
+        self.assertEqual(ss.Bus.n_islanded_buses, 4)
+        self.assertEqual(ss.Bus.island_sets, [])
