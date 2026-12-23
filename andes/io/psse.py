@@ -805,6 +805,10 @@ def _parse_transf_v33(raw, system, max_bus):
                 r_31 = r_31 * sbase / data[1][8]  # SBASE3-1
                 x_31 = x_31 * sbase / data[1][8]
 
+            # STAT - 0: all windings out, 1: all in, 2/3/4: only winding 2/3/1 out
+            stat = data[0][11] if len(data[0]) > 11 else 1
+            winding_u = {0: (0, 0, 0), 2: (1, 0, 1), 3: (1, 1, 0), 4: (0, 1, 1)}.get(stat, (1, 1, 1))
+
             # Calculate star-point resistances and reactances
             # These values are on system base after the conversion above
             r = []
@@ -834,6 +838,7 @@ def _parse_transf_v33(raw, system, max_bus):
                 param = {'trans': True,
                          'bus1': data[0][i],
                          'bus2': new_bus,
+                         'u': winding_u[i],
                          'g1': g1_value,
                          'b1': b1_value,
                          'r': r[i],
