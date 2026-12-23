@@ -72,6 +72,9 @@ class PFlow(BaseRoutine):
 
         t0, _ = elapsed()
 
+        if system.conn._dirty:
+            system.conn.check_connectivity(info=False)
+
         self.models = system.find_models('pflow')
         self.converged = False
 
