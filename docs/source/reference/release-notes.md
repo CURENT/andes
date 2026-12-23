@@ -12,6 +12,10 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Fix reading MATPOWER cases with `baseMVA` and PSS/E raw files with `SBASE`
+  other than 100. Line impedances (and MATPOWER bus shunts) were read on the
+  system base but converted again from the default device base of 100 MVA,
+  which scaled them by the system base / 100.
 - Validate initialization dependencies of Observable values, discrete flags,
   and limiter bounds. Custom models with cyclic flag dependencies or missing
   iterative initialization expressions now raise `ValueError` during prepare.
