@@ -15,6 +15,8 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 - Validate initialization dependencies of Observable values, discrete flags,
   and limiter bounds. Custom models with cyclic flag dependencies or missing
   iterative initialization expressions now raise `ValueError` during prepare.
+- Fix the MATPOWER parser dropping the phase shift of branches with a tap
+  ratio of 0 (which MATPOWER reads as 1.0) and a nonzero shift angle.
 
 ## v2.0 Notes
 
