@@ -16,6 +16,13 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   other than 100. Line impedances (and MATPOWER bus shunts) were read on the
   system base but converted again from the default device base of 100 MVA,
   which scaled them by the system base / 100.
+- `Line`, `Shunt` and `ShuntSw` devices without a given `Sn` now use the system
+  base instead of 100 MVA. Results change only for cases with a system base
+  other than 100 MVA and devices that omit `Sn`. A given `Sn` is unchanged.
+- XLSX and JSON files converted by earlier versions from MATPOWER or PSS/E cases
+  with a system base other than 100 MVA contain an incorrect `Sn` of 100 for
+  lines. Convert them again from the original files.
+- Fix the pandapower export of lines whose `Sn` differs from the system base.
 - Validate initialization dependencies of Observable values, discrete flags,
   and limiter bounds. Custom models with cyclic flag dependencies or missing
   iterative initialization expressions now raise `ValueError` during prepare.

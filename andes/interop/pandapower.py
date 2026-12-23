@@ -242,8 +242,9 @@ def _prep_line_data(ssa, ssp, ssa_bus):
     ssa_bus_slice = ssa.Bus.as_df()[['idx', 'Vn']].rename(columns={"idx": "bus1", "Vn": "Vb"})
     ssa_line = ssa.Line.as_df().merge(ssa_bus_slice, on='bus1', how='left')
 
-    ssa_line['Zb'] = ssa_line["Vb"]**2 / ssa_line["Sn"]
-    ssa_line['Yb'] = ssa_line["Sn"] / ssa_line["Vb"]**2
+    # parameters in `as_df()` are in per unit on the system base, not on `Sn`
+    ssa_line['Zb'] = ssa_line["Vb"]**2 / ssp.sn_mva
+    ssa_line['Yb'] = ssp.sn_mva / ssa_line["Vb"]**2
     ssa_line['R'] = ssa_line["r"] * ssa_line['Zb']  # ohm
     ssa_line['X'] = ssa_line["x"] * ssa_line['Zb']  # ohm
     ssa_line['C'] = ssa_line["b"] / ssa_line['Zb'] / omega * 1e9  # nF

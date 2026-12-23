@@ -14,7 +14,9 @@ class ShuntData(ModelData):
         self.bus = IdxParam(model='ACNode', info="idx of connected bus", mandatory=True,
                             status_parent=True)
 
-        self.Sn = NumParam(default=100.0, info="Power rating", non_zero=True, tex_name='S_n')
+        # `None` is resolved to the system base in `System._fill_missing_sn`
+        self.Sn = NumParam(default=None, info="Power rating; system base if not given",
+                           non_zero=True, tex_name='S_n')
         self.Vn = NumParam(default=110.0, info="AC voltage rating", non_zero=True, tex_name='V_n')
         self.g = NumParam(default=0.0, info="shunt conductance (real part)", y=True, tex_name='g')
         self.b = NumParam(default=0.0, info="shunt susceptance (positive as capacitive)", y=True, tex_name='b')
