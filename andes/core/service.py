@@ -1643,6 +1643,10 @@ class SwBlock(OperationService):
         if self._v is not None:
             return self._v
 
+        # The shared selector is initialized lazily by its owning block.
+        if self.ext_sel is not None and self.ext_sel.sel is None:
+            _ = self.ext_sel.v
+
         # initialize
         n_dev = len(self.init.v)
         self._v = np.array(self.init.v)           # effective value

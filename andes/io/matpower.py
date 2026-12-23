@@ -301,8 +301,8 @@ def mpc2system(mpc: dict, system) -> bool:
 
 def _get_bus_id_caller(bus):
     """
-    Helper function to get the bus id. If any of bus ``idx`` is a string, use
-    ``uid`` + 1. Otherwise, use ``idx``.
+    Helper function to get the bus id. MATPOWER needs positive integers. Use
+    ``idx`` if all of them are. Otherwise, use ``uid`` + 1.
 
     Parameters
     ----------
@@ -315,10 +315,11 @@ def _get_bus_id_caller(bus):
 
     """
 
-    if np.array(bus.idx.v).dtype == object:
-        return lambda x: bus.idx2uid(x) + 1
-    else:
+    idx = np.array(bus.idx.v)
+    if np.issubdtype(idx.dtype, np.integer) and np.all(idx > 0):
         return lambda x: x
+    else:
+        return lambda x: np.array(bus.idx2uid(x)) + 1
 
 
 def system2mpc(system) -> dict:
@@ -326,6 +327,17 @@ def system2mpc(system) -> dict:
     Convert data from an ANDES system to an mpc dict.
 
     In the ``gen`` section, slack generators preceeds PV generators.
+
+    Notes
+    -----
+    - Loads and shunts at the same bus are summed, and offline ones are excluded.
+    - MATPOWER branches have no shunts other than the total charging ``b``. The
+      line shunts ``g1``, ``b1``, ``g2``, ``b2`` and ``g`` are added to the bus
+      shunts, as ``psse2mpc`` does.
+    - Switched shunts are exported as fixed shunts with their present values.
+    - Offline and islanded buses are exported as isolated buses (type 4).
+    - Other devices that take part in power flow are not exported. A warning
+      lists them.
     """
 
     mpc = dict(version='2',
@@ -354,17 +366,29 @@ def system2mpc(system) -> dict:
 
     # area and zone not supported
 
+    def add_to_bus(col, bus_idx, value):
+        """Add per-unit values to a column of ``bus``, summing for repeated buses."""
+        np.add.at(bus[:, col], system.Bus.idx2uid(bus_idx), value * base_mva)
+
     # --- PQ ---
     if system.PQ.n > 0:
-        pq_pos = system.Bus.idx2uid(system.PQ.bus.v)
-        bus[pq_pos, 2] = system.PQ.p0.v * base_mva
-        bus[pq_pos, 3] = system.PQ.q0.v * base_mva
+        add_to_bus(2, system.PQ.bus.v, system.PQ.ue.v * system.PQ.p0.v)
+        add_to_bus(3, system.PQ.bus.v, system.PQ.ue.v * system.PQ.q0.v)
 
     # --- Shunt ---
     if system.Shunt.n > 0:
-        shunt_pos = system.Bus.idx2uid(system.Shunt.bus.v)
-        bus[shunt_pos, 4] = system.Shunt.g.v * base_mva
-        bus[shunt_pos, 5] = system.Shunt.b.v * base_mva
+        add_to_bus(4, system.Shunt.bus.v, system.Shunt.ue.v * system.Shunt.g.v)
+        add_to_bus(5, system.Shunt.bus.v, system.Shunt.ue.v * system.Shunt.b.v)
+
+    if system.ShuntSw.n > 0:
+        add_to_bus(4, system.ShuntSw.bus.v, system.ShuntSw.ue.v * system.ShuntSw.geff.v)
+        add_to_bus(5, system.ShuntSw.bus.v, system.ShuntSw.ue.v * system.ShuntSw.beff.v)
+
+    # --- line shunts, which have no columns in `branch` ---
+    if system.Line.n > 0:
+        line_bus, line_g, line_b = system.Line.as_bus_shunts(shared_g=system.Line.g.v)
+        add_to_bus(4, line_bus, line_g)
+        add_to_bus(5, line_bus, line_b)
 
     # --- PV ---
     if system.PV.n > 0:
@@ -377,7 +401,7 @@ def system2mpc(system) -> dict:
         gen[system.Slack.n:, 4] = system.PV.qmin.v * base_mva
         gen[system.Slack.n:, 5] = system.PV.v0.v
         gen[system.Slack.n:, 6] = base_mva
-        gen[system.Slack.n:, 7] = system.PV.u.v
+        gen[system.Slack.n:, 7] = system.PV.ue.v
         gen[system.Slack.n:, 8] = system.PV.pmax.v * base_mva
         gen[system.Slack.n:, 9] = system.PV.pmin.v * base_mva
 
@@ -394,7 +418,7 @@ def system2mpc(system) -> dict:
         gen[:system.Slack.n, 4] = system.Slack.qmin.v * base_mva
         gen[:system.Slack.n, 5] = system.Slack.v0.v
         gen[:system.Slack.n, 6] = base_mva
-        gen[:system.Slack.n, 7] = system.Slack.u.v
+        gen[:system.Slack.n, 7] = system.Slack.ue.v
         gen[:system.Slack.n, 8] = system.Slack.pmax.v * base_mva
         gen[:system.Slack.n, 9] = system.Slack.pmin.v * base_mva
 
@@ -410,7 +434,20 @@ def system2mpc(system) -> dict:
         branch[:, 7] = system.Line.rate_c.v
         branch[:, 8] = system.Line.tap.v
         branch[:, 9] = system.Line.phi.v * rad2deg
-        branch[:, 10] = system.Line.u.v
+        branch[:, 10] = system.Line.ue.v
+
+    # offline and islanded buses
+    if system.conn._dirty:
+        system.conn.check_connectivity(info=False)
+    bus[system.Bus.ue.v == 0, 1] = 4
+    bus[system.Bus.islanded_buses, 1] = 4
+
+    exported = ('Bus', 'PQ', 'PV', 'Slack', 'Shunt', 'ShuntSw', 'Line')
+    skipped = [f'{name} ({mdl.n})' for name, mdl in system.models.items()
+               if mdl.n > 0 and mdl.flags.pflow and name not in exported
+               and (len(mdl.algebs_ext) + len(mdl.states_ext) + len(mdl.algebs)) > 0]
+    if skipped:
+        logger.warning('Devices not exported to MATPOWER: %s', ', '.join(skipped))
 
     mpc['bus_name'] = np.array(system.Bus.name.v)
 

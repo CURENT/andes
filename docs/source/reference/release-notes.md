@@ -18,6 +18,12 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   and ``b1`` of ``bus1`` instead of ``g2`` and ``b2``. Results change for lines and
   transformers with these parameters, including PSS/E transformers with
   magnetizing admittance.
+- Fix exporting to MATPOWER (``system2mpc``). Line shunts and switched shunts are
+  exported as bus shunts. Loads and shunts at the same bus are summed instead of
+  overwritten, offline loads and shunts are excluded, and offline and islanded
+  buses are exported as isolated. Buses are renumbered if any ``idx`` is not a
+  positive integer. Devices that cannot be exported are listed in a warning.
+- Export line shunts and switched shunts to pandapower.
 - Fix reading MATPOWER cases with `baseMVA` and PSS/E raw files with `SBASE`
   other than 100. Line impedances (and MATPOWER bus shunts) were read on the
   system base but converted again from the default device base of 100 MVA,
