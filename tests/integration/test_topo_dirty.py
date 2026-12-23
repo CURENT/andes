@@ -7,6 +7,7 @@ status changes do not trigger invalidation.
 """
 
 import unittest
+from unittest.mock import patch
 
 import andes
 
@@ -142,23 +143,41 @@ class TestTopoFlag(unittest.TestCase):
         self.assertFalse(self.ss.Bus.flags.topo)
 
 
-class TestPFlowNoRedundantCheck(unittest.TestCase):
-    """PFlow should not re-run connectivity check."""
+class TestPFlowConnectivity(unittest.TestCase):
+    """PFlow should refresh connectivity only after a topology change."""
 
-    def setUp(self):
-        self.ss = andes.load(
+    def test_clean_topology_skips_check(self):
+        ss = andes.load(
             andes.get_case('ieee14/ieee14.json'),
             default_config=True,
             no_output=True,
         )
+        with patch.object(ss.conn, 'check_connectivity') as check:
+            self.assertTrue(ss.PFlow.run())
+            check.assert_not_called()
 
-    def test_dirty_false_after_pflow(self):
-        """After PFlow.run(), dirty should still be False (no redundant check)."""
-        ss = self.ss
+    def test_reconnect_and_disconnect_loaded_bus(self):
+        ss = andes.System(default_config=True, no_output=True)
+        for idx in (1, 2, 3):
+            ss.add('Bus', idx=idx)
+        ss.add('Slack', idx=1, bus=1)
+        ss.add('PQ', idx=1, bus=3, p0=0.5, q0=0.2)
+        ss.add('Line', idx=1, bus1=1, bus2=2, r=0.01, x=0.1)
+        ss.add('Line', idx=2, bus1=2, bus2=3, r=0.01, x=0.1, u=0)
+        self.assertTrue(ss.setup())
+        self.assertEqual(ss.Bus.islanded_buses, [2])
+
+        ss.Line.set_status(2, 1)
+        self.assertTrue(ss.PFlow.run())
+        self.assertAlmostEqual(ss.Bus.v.v[2], 0.941694, places=5)
+        self.assertAlmostEqual(ss.Slack.p.v[0], 0.506540, places=5)
+        self.assertEqual(ss.Bus.islanded_buses, [])
         self.assertFalse(ss.conn._dirty)
-        ss.PFlow.run()
-        self.assertTrue(ss.PFlow.converged)
-        self.assertFalse(ss.conn._dirty)
+
+        ss.Line.set_status(2, 0)
+        self.assertTrue(ss.PFlow.run())
+        self.assertEqual(ss.Bus.islanded_buses, [2])
+        self.assertAlmostEqual(ss.Slack.p.v[0], 0.0, places=5)
 
 
 class TestTDSTopoDirty(unittest.TestCase):
