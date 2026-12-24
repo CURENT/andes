@@ -742,9 +742,9 @@ class System:
         Retrieve values for ``ExtParam`` for the given models.
         """
         models = self.models if model is None else self._get_models(model)
-        return self._link_ext_params(models)
+        return self._resolve_ext_param_dependencies(models)
 
-    def _link_ext_params(self, models, converted=None):
+    def _resolve_ext_param_dependencies(self, models, converted=None):
         """Resolve links in dependency order, or refresh previously bound links."""
         pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()
                    if converted is None or p.parent_model is not None}
@@ -842,7 +842,7 @@ class System:
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
 
-        return self._link_ext_params(self.models, converted)
+        return self._resolve_ext_param_dependencies(self.models, converted)
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """
