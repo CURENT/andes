@@ -1,5 +1,5 @@
-from andes.core.block import (HVGate, Lag, LagAntiWindup, LeadLag, LVGate,
-                              Piecewise, Washout,)
+from andes.core.block import (GainLimiter, HVGate, Lag, LagAntiWindup, LeadLag,
+                              LVGate, Piecewise, Washout,)
 from andes.core.param import NumParam
 from andes.core.service import PostInitService, ConstService
 from andes.core.var import Algeb
@@ -45,11 +45,11 @@ class ESAC1AData(ExcBaseData):
                            unit='p.u.',
                            non_negative=True,
                            )
-        self.VRMAX = NumParam(info='Max. exc. limit (0-unlimited)',
+        self.VRMAX = NumParam(info='Maximum regulator output',
                               tex_name=r'V_{RMAX}',
                               default=7.3,
                               unit='p.u.')
-        self.VRMIN = NumParam(info='Min. excitation limit',
+        self.VRMIN = NumParam(info='Minimum regulator output',
                               tex_name=r'V_{RMIN}',
                               default=-7.3,
                               unit='p.u.')
@@ -146,7 +146,7 @@ class ESAC1AModel(ExcBase, ExcVsum, ExcACSat):
         self.vi = Algeb(info='Total input voltages',
                         tex_name='V_i',
                         unit='p.u.',
-                        e_str='ue * (-LG_y + vref + UEL + OEL + Vs - vi)',
+                        e_str='ue * (-LG_y + vref + UEL + OEL + Vs - WF_y - vi)',
                         v_str='-v + vref',
                         diag_eps=True,
                         )
@@ -177,7 +177,12 @@ class ESAC1AModel(ExcBase, ExcVsum, ExcACSat):
                           info='HVGate for under excitation',
                           )
 
-        self.INTin = 'ue * (LVG_y - VFE)'
+        self.VR = GainLimiter(u=self.LVG_y, K=1, R=1,
+                              upper=self.VRMAX, lower=self.VRMIN,
+                              info='V_R, regulator output',
+                              )
+
+        self.INTin = 'ue * (VR_y - VFE)'
 
         ExcACSat.__init__(self)
 
