@@ -738,12 +738,6 @@ class ExtParam(NumParam):
 
     def link_external(self, ext_model):
         """Bind an external parameter and copy the resolved values."""
-        sources, selection = self.resolve_sources(ext_model)
-        self.copy_values(ext_model, sources, selection)
-        self.parent_model = ext_model
-
-    def resolve_sources(self, ext_model):
-        """Return the source parameters and the group selection, if applicable."""
         if isinstance(self.indexer, ExtParam) and self.indexer.parent_model is None:
             raise KeyError(f'ExtParam indexer {self.indexer.name!r} must be linked first')
 
@@ -757,7 +751,17 @@ class ExtParam(NumParam):
         for source in sources:
             if isinstance(source, ExtParam) and source.parent_model is None:
                 raise KeyError(f'ExtParam source {source.owner.class_name}.{source.name} must be linked first')
-        return sources, selection
+
+        if selection is None:
+            self._copy_model_values(ext_model, sources[0])
+        else:
+            self._store('v', selection.get('v', self.default))
+            try:
+                self._store('vin', selection.get('vin', self.default))
+                self._store('pu_coeff', selection.get('pu_coeff', self.default))
+            except (KeyError, TypeError):  # IdxParam or missing conversion metadata
+                pass
+        self.parent_model = ext_model
 
     def _store(self, attr, values):
         """Preserve array references cached by the evaluator when storage is compatible."""
@@ -767,18 +771,6 @@ class ExtParam(NumParam):
             old[...] = values
         else:
             setattr(self, attr, values)
-
-    def copy_values(self, ext_model, sources, selection):
-        """Copy values and conversion metadata using a single resolved lookup."""
-        if selection is None:
-            self._copy_model_values(ext_model, sources[0])
-            return
-        self._store('v', selection.get('v', self.default))
-        try:
-            self._store('vin', selection.get('vin', self.default))
-            self._store('pu_coeff', selection.get('pu_coeff', self.default))
-        except (KeyError, TypeError):  # IdxParam or missing conversion metadata
-            pass
 
     def _copy_model_values(self, ext_model, parent_instance):
         if self.allow_none:

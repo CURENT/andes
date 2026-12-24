@@ -144,10 +144,11 @@ declare the dependency first. For links across models, register the model
 providing that external parameter first.
 
 Linked values are local copies, so later edits to the source do not automatically
-update the link. Calling `System.calc_pu_coeff()` recalculates per-unit values
-from `vin` and refreshes existing links to the converted parameters. It returns
-`False` if a refresh fails. After correcting an invalid reference, call
-`System.link_ext_param()` to resolve it.
+update the link. `System.calc_pu_coeff()` refreshes all bound links before
+conversion so each model sees current device ratings. It then recalculates
+per-unit values from `vin` and refreshes the links again to copy the converted
+values. It returns `False` if a refresh fails. After correcting an invalid
+reference, call `System.link_ext_param()` to resolve it.
 
 Set device ratings before `setup()` when possible. Recalculation updates
 linked arrays in place when their shape and dtype match. It does not

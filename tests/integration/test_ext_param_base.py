@@ -41,6 +41,16 @@ class TestExtParamBase(unittest.TestCase):
             np.testing.assert_allclose(inputs[name], [0.15, 0.1])
         np.testing.assert_allclose(ss.PQ.nested.pu_coeff, [0.5, 1.0])
 
+    def test_recalculate_with_linked_rating(self):
+        """Use the new generator rating on the first conversion and every repeat."""
+        ss = andes.load(get_case('ieee14/ieee14_reecb1.json'), default_config=True, no_output=True)
+        controller = ss.REECB1
+        ss.REGCA1.set('Sn', controller.reg.v[0], 200.0)
+        for _ in range(2):
+            self.assertTrue(ss.calc_pu_coeff())
+            self.assertEqual(controller.Sn.v[0], 200.0)
+            self.assertEqual(controller.PMAX.pu_coeff[0], 2.0)
+
     def test_forward_reference_reports_unlinked_source(self):
         ss = andes.System(default_config=True, no_output=True)
         ss.PQ.nested = ExtParam(model='PQ', src='group_x', indexer=ss.PQ.idx, export=False)

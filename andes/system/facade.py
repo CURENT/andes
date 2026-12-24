@@ -764,8 +764,8 @@ class System:
                      owner.class_name, param.name, param.model,
                      getattr(param.indexer, 'name', None), repr(e))
 
-    def _refresh_converted_links(self, converted):
-        """Refresh bound links in declaration order, including chains of converted parameters."""
+    def _refresh_bound_links(self):
+        """Copy every successfully bound parameter in declaration order."""
         ret = True
         for owner in self.models.values():
             for param in owner.params_ext.values():
@@ -773,11 +773,7 @@ class System:
                 if parent is None:
                     continue
                 try:
-                    sources, selection = param.resolve_sources(parent)
-                    if converted.isdisjoint(sources):
-                        continue
-                    param.copy_values(parent, sources, selection)
-                    converted.add(param)
+                    param.link_external(parent)
                 except (IndexError, KeyError) as e:
                     self._report_link_error(owner, param, e)
                     ret = False
@@ -785,16 +781,18 @@ class System:
 
     def calc_pu_coeff(self):
         """
-        Convert parameters to system per unit and refresh their external references.
+        Refresh bound links before conversion to read current device ratings and
+        again afterwards to copy the system-base values from their sources.
 
         This does not recompute previously evaluated services or reinitialize a simulation.
-        Return False if any external reference fails to link, otherwise True.
+        Return False if a bound link fails to refresh, otherwise True.
         """
+        if not self._refresh_bound_links():
+            return False
+
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
         # `Sn`, `Vn` and `Zn` are the device bases
-
         Sb = self.config.mva
-        converted = set()
 
         for mdl in self.models.values():
             # default Sn to Sb if not provided. Some controllers might not have Sn or Vn.
@@ -847,13 +845,12 @@ class System:
                     if isinstance(p, ExtParam):
                         continue
                     p.set_pu_coeff(coeff)
-                    converted.add(p)
 
             # store coeffs and bases back in models.
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
 
-        return self._refresh_converted_links(converted)
+        return self._refresh_bound_links()
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """
