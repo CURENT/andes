@@ -296,6 +296,7 @@ class System:
         self.collect_ref()
         self._build_status_graph()
         self._list2array()     # `list2array` must come before `link_ext_param`
+        self._fill_missing_sn()  # before `link_ext_param` so linked `Sn` are valid
         if not self.link_ext_param():
             ret = False
 
@@ -785,6 +786,20 @@ class System:
                     self._report_link_error(owner, param, e)
                     ret = False
         return ret
+
+    def _fill_missing_sn(self):
+        """
+        Set ``Sn`` to the system base for devices without a given ``Sn``.
+
+        Applies to models whose ``Sn`` has a default of ``None``, meaning that
+        the device data are on the system base unless specified.
+        """
+        for mdl in self.models.values():
+            Sn = mdl.params.get('Sn')
+            if Sn is not None and Sn.default is None:
+                missing = np.isnan(Sn.v)
+                Sn.v[missing] = self.config.mva
+                Sn.vin[missing] = self.config.mva
 
     def calc_pu_coeff(self):
         """

@@ -244,6 +244,20 @@ class TestComponentConverters(unittest.TestCase):
                     'length_km', 'max_i_ka']:
             self.assertIn(col, ssp.line.columns, f"Missing line column: {col}")
 
+    def test_line_ohm_independent_of_sn(self):
+        """The same line given on another ``Sn`` has the same values in ohm."""
+        ohm = []
+        for Sn in (100.0, 50.0):
+            sa = andes.load(andes.get_case('ieee14/ieee14_ieeet1.xlsx'),
+                            setup=False, no_output=True, default_config=True)
+            for name, scale in (('Sn', Sn / 100), ('r', Sn / 100), ('x', Sn / 100), ('b', 100 / Sn)):
+                param = getattr(sa.Line, name)
+                param.v = [float(v) * scale for v in param.v]
+            sa.setup()
+            line = self._prep_lines(sa).line
+            ohm.append(line[['r_ohm_per_km', 'x_ohm_per_km', 'c_nf_per_km']].to_numpy())
+        np.testing.assert_allclose(ohm[0], ohm[1], rtol=1e-10)
+
     def test_trafo_columns_ieee14(self):
         ssp = self._prep_lines(self.sa14)
         for col in ['name', 'hv_bus', 'lv_bus', 'sn_mva', 'vn_hv_kv',

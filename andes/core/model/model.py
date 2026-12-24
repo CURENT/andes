@@ -529,6 +529,13 @@ class Model:
         ``pu_coeff`` and stored in both ``vin`` (input record) and ``v``
         (system-base working copy).
 
+        Setting a device base, such as ``Sn``, ``Vn`` or ``Vn1``, after
+        ``setup()`` does not convert other parameters again. For example,
+        ``ss.Line.set('Sn', idx, 200)`` changes ``Sn`` only; ``r``, ``x`` and
+        ``b`` keep their system-base values, and ``base='device'`` still
+        uses the ``pu_coeff`` computed in ``setup()``. To change a base, load
+        the case with ``setup=False``, edit the data, and then call ``setup()``.
+
         Parameters
         ----------
         src : str
