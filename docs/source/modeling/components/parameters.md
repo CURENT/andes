@@ -139,8 +139,9 @@ This rule applies to model and group references and to chains of external
 parameters. Put conversion flags such as `z=True` on the source. The linked
 values are local copies, so later edits to the source do not automatically
 update the link. Calling `System.calc_pu_coeff()` recalculates per-unit values
-from `vin` and refreshes links to the converted parameters. It returns
-`False` if a link fails.
+from `vin` and refreshes existing links to the converted parameters. It returns
+`False` if a refresh fails. After correcting an invalid reference, call
+`System.link_ext_param()` to resolve it.
 
 ```{eval-rst}
 .. autoclass:: andes.core.param.ExtParam

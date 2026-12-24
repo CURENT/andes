@@ -304,8 +304,8 @@ class System:
         self._check_setpoints()
 
         # === no device addition or removal after this point ===
-        if ret:
-            ret = self.calc_pu_coeff()
+        if not self.calc_pu_coeff():
+            ret = False
         self.store_existing()  # store models with routine flags
 
         # assign address at the end before adding devices and processing parameters
@@ -744,37 +744,22 @@ class System:
         models = self.models if model is None else self._get_models(model)
         return self._link_ext_params(models)
 
-    def _ext_param_sources(self, param, parent):
-        """Return the source parameters selected by the resolved indexer."""
-        if param.model not in self.groups:
-            return (parent.params.get(param.src),)
-
-        providers = parent.idx2model(param.indexer.v, allow_none=param.allow_none)
-        if not isinstance(providers, list):
-            providers = [providers]
-        return tuple(mdl.params.get(param.src) for mdl in dict.fromkeys(providers) if mdl is not None)
-
     def _link_ext_params(self, models, converted=None):
-        """Link ready parameters, deferring consumers until their dependencies are resolved."""
-        pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()}
+        """Resolve links in dependency order, or refresh previously bound links."""
+        pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()
+                   if converted is None or p.parent_model is not None}
         ret = True
-
         while pending:
             count = len(pending)
             for param, owner in list(pending.items()):
-                # A group indexer determines which models actually supply the source.
-                if isinstance(param.indexer, ExtParam) and param.indexer in pending:
-                    continue
                 try:
-                    parent = owner if param.model == '__self__' else self.__dict__[param.model]
-                    sources = self._ext_param_sources(param, parent)
-                    if any(src in pending for src in sources):
+                    if converted is None:
+                        param.parent_model = None
+                        parent = owner if param.model == '__self__' else self.__dict__[param.model]
+                    else:
+                        parent = param.parent_model
+                    if not param.link_external(parent, pending=pending, converted=converted):
                         continue
-
-                    if converted is None or not converted.isdisjoint(sources):
-                        param.link_external(parent)
-                        if converted is not None:
-                            converted.add(param)
                 except (IndexError, KeyError) as e:
                     logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
                                  owner.class_name, param.name, param.model,

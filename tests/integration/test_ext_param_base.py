@@ -2,6 +2,7 @@
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -91,6 +92,10 @@ class TestExtParamBase(unittest.TestCase):
         ss.PQ.line_x = ExtParam(model='ACLine', src='x', indexer=indexer, export=False)
 
         self.assertTrue(ss.setup())
+        # Dependency checks and all three reads share the same group lookup.
+        with patch.object(ss.ACLine, 'idx2model', wraps=ss.ACLine.idx2model) as lookup:
+            self.assertTrue(ss.link_ext_param('PQ'))
+            lookup.assert_called_once()
         np.testing.assert_allclose(ss.PQ.line_x.vin, [0.3, 0.1])
         np.testing.assert_allclose(ss.PQ.line_x.pu_coeff, [0.5, 2.0])
         np.testing.assert_allclose(ss.PQ.line_x.v, [0.15, 0.2])
@@ -142,8 +147,26 @@ class TestExtParamBase(unittest.TestCase):
     def test_invalid_line_reported_once_per_link(self):
         ss = andes.load(get_case('ieee14/ieee14_reecb1.json'), setup=False,
                         default_config=True, no_output=True)
+        line = ss.REPCA1.line.v[0]
+        uid = ss.Line.idx2uid(line)
+        ss.Line.Sn.v[uid] = 50.0
+        ss.Line.x.v[uid] = 0.1
+        ss.Line.self_x = ExtParam(model='__self__', src='x', export=False)
         ss.REPCA1.line.v[0] = 'missing_line'
         with self.assertLogs('andes.system.facade', level='ERROR') as log:
             self.assertFalse(ss.setup())
         for name in ('r', 'x'):
             self.assertEqual(sum(f'cannot retrieve <{name}>' in msg for msg in log.output), 1)
+
+        # Failed links do not prevent conversion of independent parameters.
+        self.assertAlmostEqual(ss.Line.self_x.v[uid], 0.2)
+        with self.assertNoLogs('andes.system.facade', level='ERROR'):
+            self.assertTrue(ss.calc_pu_coeff())
+            self.assertAlmostEqual(ss.Line.self_x.v[uid], 0.2)
+
+        ss.REPCA1.line.v[0] = line
+        self.assertTrue(ss.link_ext_param('REPCA1'))
+        self.assertAlmostEqual(ss.REPCA1.x.v[0], 0.2)
+        ss.Line.Sn.v[uid] = 100.0
+        self.assertTrue(ss.calc_pu_coeff())
+        self.assertAlmostEqual(ss.REPCA1.x.v[0], 0.1)

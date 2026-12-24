@@ -736,64 +736,64 @@ class ExtParam(NumParam):
         """
         pass
 
-    def link_external(self, ext_model):
+    def link_external(self, ext_model, *, pending=(), converted=None):
         """
-        Copy values from the source. Setup first links device ratings and
-        indices, then refreshes links to converted values.
+        Copy source values, returning False if a dependency must link first.
 
-        Parameters
-        ----------
-        ext_model : Model, Group
-            Instance of the parent model or group, provided by the System calling this method.
-
+        During per-unit conversion, refresh only links whose sources changed.
+        A successful initial link establishes the parent for future refreshes.
         """
-        self.parent_model = ext_model
+        if isinstance(self.indexer, ExtParam) and self.indexer in pending:
+            return False
 
-        if hasattr(ext_model, "_idx2model"):
-            # TODO: the three `get` calls below is a bit inefficient - same loops for three times
-            try:
-                self.v = ext_model.get(src=self.src, idx=self.indexer.v, attr='v',
-                                       allow_none=self.allow_none, default=self.default)
-            except IndexError:
-                pass
-
-            try:
-                self.vin = ext_model.get(src=self.src, idx=self.indexer.v, attr='vin',
-                                         allow_none=self.allow_none, default=self.default)
-
-                self.pu_coeff = ext_model.get(src=self.src, idx=self.indexer.v, attr='pu_coeff',
-                                              allow_none=self.allow_none, default=self.default)
-            except KeyError:  # idx param without vin
-                pass
-            except TypeError:  # vin or pu_coeff is None
-                pass
-
+        if hasattr(ext_model, '_idx2model'):
+            selection = ext_model._select(self.src, self.indexer.v, self.allow_none)
+            sources = selection.sources
         else:
-            if self.allow_none:
-                raise NotImplementedError(f"{self.name}: allow_none not implemented for Model")
+            selection = None
+            sources = (ext_model.__dict__[self.src],)
 
-            parent_instance = ext_model.__dict__[self.src]
-            self.property = dict(parent_instance.property)
+        if any(src in pending for src in sources):
+            return False
+        if converted is not None and converted.isdisjoint(sources):
+            return True
 
-            if self.indexer is None:
-                # if `idx` is None, retrieve all the values
-                uid = np.arange(ext_model.n)
-            else:
-                if len(self.indexer.v) == 0:
-                    return
-                else:
-                    uid = ext_model.idx2uid(self.indexer.v)
-
-            # pull in values
-            if isinstance(parent_instance.v, np.ndarray):
-                self.v = parent_instance.v[uid]
-            else:
-                self.v = [parent_instance.v[i] for i in uid]
+        if selection is not None:
+            self.v = selection.get('v', self.default)
             try:
-                self.vin = parent_instance.vin[uid]
-                self.pu_coeff = parent_instance.pu_coeff[uid]
-            except (KeyError, AttributeError, TypeError):
+                self.vin = selection.get('vin', self.default)
+                self.pu_coeff = selection.get('pu_coeff', self.default)
+            except (KeyError, TypeError):  # IdxParam or missing conversion metadata
                 pass
+        else:
+            self._copy_model_values(ext_model, sources[0])
+
+        self.parent_model = ext_model
+        if converted is not None:
+            converted.add(self)
+        return True
+
+    def _copy_model_values(self, ext_model, parent_instance):
+        if self.allow_none:
+            raise NotImplementedError(f"{self.name}: allow_none not implemented for Model")
+
+        self.property = dict(parent_instance.property)
+        if self.indexer is None:
+            uid = np.arange(ext_model.n)
+        elif len(self.indexer.v) == 0:
+            return
+        else:
+            uid = ext_model.idx2uid(self.indexer.v)
+
+        if isinstance(parent_instance.v, np.ndarray):
+            self.v = parent_instance.v[uid]
+        else:
+            self.v = [parent_instance.v[i] for i in uid]
+        try:
+            self.vin = parent_instance.vin[uid]
+            self.pu_coeff = parent_instance.pu_coeff[uid]
+        except (KeyError, AttributeError, TypeError):
+            pass
 
     def to_array(self):
         """
