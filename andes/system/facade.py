@@ -304,9 +304,8 @@ class System:
         self._check_setpoints()
 
         # === no device addition or removal after this point ===
-        converted = self.calc_pu_coeff()
         if ret:
-            ret = self._link_ext_params(self.models, converted)
+            ret = self.calc_pu_coeff()
         self.store_existing()  # store models with routine flags
 
         # assign address at the end before adding devices and processing parameters
@@ -745,48 +744,55 @@ class System:
         models = self.models if model is None else self._get_models(model)
         return self._link_ext_params(models)
 
+    def _ext_param_sources(self, param, parent):
+        """Return the source parameters selected by the resolved indexer."""
+        if param.model not in self.groups:
+            return (parent.params.get(param.src),)
+
+        providers = parent.idx2model(param.indexer.v, allow_none=param.allow_none)
+        if not isinstance(providers, list):
+            providers = [providers]
+        return tuple(mdl.params.get(param.src) for mdl in dict.fromkeys(providers) if mdl is not None)
+
     def _link_ext_params(self, models, converted=None):
-        """Link sources before consumers, optionally following only converted sources."""
+        """Link ready parameters, deferring consumers until their dependencies are resolved."""
         pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()}
         ret = True
 
-        def link(param):
-            nonlocal ret
-            owner = pending.pop(param)
-            parent = owner if param.model == '__self__' else self.__dict__[param.model]
-            providers = parent.models.values() if param.model in self.groups else (parent,)
-            sources = [mdl.params.get(param.src) for mdl in providers]
+        while pending:
+            count = len(pending)
+            for param, owner in list(pending.items()):
+                # A group indexer determines which models actually supply the source.
+                if isinstance(param.indexer, ExtParam) and param.indexer in pending:
+                    continue
+                try:
+                    parent = owner if param.model == '__self__' else self.__dict__[param.model]
+                    sources = self._ext_param_sources(param, parent)
+                    if any(src in pending for src in sources):
+                        continue
 
-            # A source or indexer can itself be an ExtParam declared later.
-            for dependency in (*sources, param.indexer):
-                if isinstance(dependency, ExtParam) and dependency in pending:
-                    link(dependency)
+                    if converted is None or not converted.isdisjoint(sources):
+                        param.link_external(parent)
+                        if converted is not None:
+                            converted.add(param)
+                except (IndexError, KeyError) as e:
+                    logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
+                                 owner.class_name, param.name, param.model,
+                                 getattr(param.indexer, 'name', None), repr(e))
+                    ret = False
+                del pending[param]
 
-            if converted is not None and converted.isdisjoint(sources):
-                return
-
-            try:
-                param.link_external(parent)
-            except (IndexError, KeyError) as e:
-                logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
-                             owner.class_name, param.name, param.model,
-                             param.indexer.name if param.indexer else 'None', repr(e))
-                ret = False
-            else:
-                if converted is not None:
-                    converted.add(param)
-
-        for param in list(pending):
-            if param in pending:
-                link(param)
+            if len(pending) == count:
+                blocked = ', '.join(f'{mdl.class_name}.{p.name}' for p, mdl in pending.items())
+                logger.error('Circular ExtParam dependency blocks %s', blocked)
+                return False
         return ret
 
     def calc_pu_coeff(self):
         """
-        Perform per unit value conversion.
+        Convert parameters to system per unit and refresh their external references.
 
-        Return the set of converted source parameters so setup can refresh
-        their external references after all device bases are known.
+        Return False if any external reference fails to link, otherwise True.
         """
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
         # `Sn`, `Vn` and `Zn` are the device bases
@@ -851,7 +857,7 @@ class System:
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
 
-        return converted
+        return self._link_ext_params(self.models, converted)
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """

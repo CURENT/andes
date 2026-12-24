@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 import andes
-from andes.core import ExtParam
+from andes.core import ExtParam, NumParam
 from andes.utils.paths import get_case
 
 
@@ -27,11 +27,55 @@ class TestExtParamBase(unittest.TestCase):
         ss.Line.self_x = ExtParam(model='__self__', src='x', export=False)
 
         self.assertTrue(ss.setup())
-        for param in (ss.Line.x, ss.PQ.direct_x, ss.PQ.group_x, ss.PQ.nested, ss.Line.self_x):
+        params = (ss.Line.x, ss.PQ.direct_x, ss.PQ.group_x, ss.PQ.nested, ss.Line.self_x)
+        for param in params:
             with self.subTest(param=param.name):
                 np.testing.assert_allclose(param.vin, [0.1])
                 np.testing.assert_allclose(param.pu_coeff, [2.0])
                 np.testing.assert_allclose(param.v, [0.2])
+
+        ss.Line.Sn.v[0] = 100.0
+        self.assertIs(ss.calc_pu_coeff(), True)
+        for param in params:
+            with self.subTest(recalculated=param.name):
+                np.testing.assert_allclose(param.vin, [0.1])
+                np.testing.assert_allclose(param.pu_coeff, [1.0])
+                np.testing.assert_allclose(param.v, [0.1])
+
+    def test_group_depends_only_on_indexed_models(self):
+        ss = andes.System(default_config=True, no_output=True)
+        ss.Slack.forwarded = NumParam(default=0.125)
+        # The index selects Slack alone. PV.forwarded depends on via_group,
+        # so treating both StaticGen members as providers creates a false cycle.
+        remote = ExtParam(model='__self__', src='bus', export=False)
+        ss.PV.via_group = ExtParam(model='StaticGen', src='forwarded', indexer=remote, export=False)
+        ss.PV.forwarded = ExtParam(model='PV', src='via_group', indexer=ss.PV.idx, export=False)
+        ss.PV.remote = remote
+        for idx in (1, 2):
+            ss.add('Bus', idx=idx)
+        ss.add('Slack', idx=2, bus=1)
+        ss.add('PV', idx=1, bus=2)
+        ss.add('Line', idx=1, bus1=1, bus2=2, x=0.1)
+
+        self.assertTrue(ss.setup())
+        np.testing.assert_allclose(ss.PV.forwarded.v, [0.125])
+
+    def test_cycle_reports_blocked_parameters(self):
+        ss = andes.System(default_config=True, no_output=True)
+        ss.PQ.first = ExtParam(model='__self__', src='second', export=False)
+        ss.PQ.second = ExtParam(model='__self__', src='first', export=False)
+        with self.assertLogs('andes.system.facade', level='ERROR') as log:
+            self.assertFalse(ss.link_ext_param('PQ'))
+        self.assertIn('PQ.first', log.output[0])
+        self.assertIn('PQ.second', log.output[0])
+
+    def test_invalid_unnamed_indexer(self):
+        ss = andes.System(default_config=True, no_output=True)
+        indexer = SimpleNamespace(v=['missing_line'])
+        ss.PQ.line_x = ExtParam(model='ACLine', src='x', indexer=indexer, export=False)
+        with self.assertLogs('andes.system.facade', level='ERROR') as log:
+            self.assertFalse(ss.link_ext_param('PQ'))
+        self.assertIn('missing_line', log.output[0])
 
     def test_group_preserves_device_order_and_ratings(self):
         ss = andes.System(default_config=True, no_output=True)
