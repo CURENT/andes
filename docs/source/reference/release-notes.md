@@ -18,6 +18,11 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   and ``b1`` of ``bus1`` instead of ``g2`` and ``b2``. Results change for lines and
   transformers with these parameters, including PSS/E transformers with
   magnetizing admittance.
+- `ExtParam` now inherits per-unit values and conversion factors from its
+  source. This corrects monitored line impedance in `REPCA1` and inertia
+  weights in `COI` for generators with different ratings. Custom models that
+  relied on input-base values in a group link can read `vin` after setup.
+  Declare conversion flags on the source `NumParam`.
 - Fix reading MATPOWER cases with `baseMVA` and PSS/E raw files with `SBASE`
   other than 100. Line impedances (and MATPOWER bus shunts) were read on the
   system base but converted again from the default device base of 100 MVA,

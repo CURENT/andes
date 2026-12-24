@@ -12,6 +12,28 @@ from andes.utils.func import list_flatten, validate_keys_values
 logger = logging.getLogger(__name__)
 
 
+class _GroupSelection:
+    """Resolved group devices, in request order, shared by reads of multiple attributes."""
+
+    def __init__(self, sources, uids, single):
+        self.sources = sources
+        self.uids = uids
+        self.single = single
+
+    def get(self, attr, default):
+        if not self.sources:
+            return np.zeros(0)
+
+        for i, (source, uid) in enumerate(zip(self.sources, self.uids)):
+            val = default if source is None else source.__dict__[attr][uid]
+            if i == 0:
+                n = len(self.sources)
+                ret = [''] * n if isinstance(val, str) else np.zeros(n)
+            ret[i] = val
+
+        return ret[0] if self.single else ret
+
+
 class GroupBase:
     """
     Base class for groups.
@@ -169,41 +191,17 @@ class GroupBase:
         The requested param or variable attribute. If `idx` is a list, return a list of values.
         If `idx` is a single element, return a single value.
         """
+        return self._select(src, idx, allow_none).get(attr, default)
+
+    def _select(self, src, idx, allow_none=False):
+        """Resolve a group lookup once for both dependency checks and value reads."""
         self._check_src(src)
         self._check_idx(idx)
         idx, single = self._1d_vectorize(idx)
-
-        n = len(idx)
-        if n == 0:
-            return np.zeros(0)
-
-        ret = [''] * n
-        _type_set = False
-
         models = self.idx2model(idx, allow_none=allow_none)
-
-        for i, idx in enumerate(idx):
-            if models[i] is not None:
-                uid = models[i].idx2uid(idx)
-                instance = models[i].__dict__[src]
-                val = instance.__dict__[attr][uid]
-            else:
-                val = default
-
-            # deduce the type for ret
-            if not _type_set:
-                if isinstance(val, str):
-                    ret = [''] * n
-                else:
-                    ret = np.zeros(n)
-                _type_set = True
-
-            ret[i] = val
-
-        if single:
-            ret = ret[0]
-
-        return ret
+        sources = [mdl.__dict__[src] if mdl is not None else None for mdl in models]
+        uids = [mdl.idx2uid(i) if mdl is not None else None for mdl, i in zip(models, idx)]
+        return _GroupSelection(sources, uids, single)
 
     # Sentinel for distinguishing "not passed" from None/0/False
     _SENTINEL = object()
@@ -297,7 +295,7 @@ class GroupBase:
 
     def get_status(self, idx):
         """
-        Get the effective online status of a device.
+        Get a device's input status before setup or effective status after setup.
 
         Parameters
         ----------
@@ -307,7 +305,7 @@ class GroupBase:
         Returns
         -------
         float
-            Effective status value (0 or 1).
+            Online status value (0 or 1).
         """
         mdl = self.idx2model(idx)
         return mdl.get_status(idx)

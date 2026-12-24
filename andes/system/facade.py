@@ -17,7 +17,7 @@ from collections import OrderedDict, defaultdict
 from typing import Dict, Optional, Tuple, Union
 
 import andes.io
-from andes.core import AntiWindup, Model, ConnMan
+from andes.core import AntiWindup, Model, ConnMan, ExtParam
 from andes.core.service import BackRef
 from andes.io.streaming import Streaming
 from andes.shared import NCPUS, jac_names, np, spmatrix
@@ -300,11 +300,14 @@ class System:
             ret = False
 
         self.find_devices()    # find or add required devices
+        # Links that read effective status need parent outages before conversion.
+        self.propagate_init_status()
         self._report_param_corrections()
         self._check_setpoints()
 
         # === no device addition or removal after this point ===
-        self.calc_pu_coeff()   # calculate parameters in system per units
+        if not self.calc_pu_coeff():
+            ret = False
         self.store_existing()  # store models with routine flags
 
         # assign address at the end before adding devices and processing parameters
@@ -313,8 +316,6 @@ class System:
         self.store_sparse_pattern(self.exist.pflow)
         self.store_adder_setter(self.exist.pflow)
 
-        # propagate bus/parent status to ue before first connectivity check
-        self.propagate_init_status()
         self.conn.check_connectivity()
 
         if ret is True:
@@ -358,6 +359,11 @@ class System:
         self._p_restore()
         self.is_setup = False
         self.setup()
+
+        # Setup replaces arrays referenced by cached inputs and equation arguments.
+        for mdl in self.models.values():
+            if mdl._input:
+                mdl.get_inputs(refresh=True)
 
     def add(self, model_name, param_dict=None, **kwargs):
         """
@@ -738,46 +744,61 @@ class System:
 
     def link_ext_param(self, model=None):
         """
-        Retrieve values for ``ExtParam`` for the given models.
+        Link external parameters in model and parameter declaration order.
+
+        After setup, explicit relinking also applies direct edits to ``u.v``
+        on the selected models through normal status propagation.
         """
-        if model is None:
-            models = self.models
-        else:
-            models = self._get_models(model)
+        models = self.models if model is None else self._get_models(model)
+        # An earlier link (e.g. during parsing) must not hide a forward reference.
+        for mdl in models.values():
+            for param in mdl.params_ext.values():
+                param.parent_model = None
 
         ret = True
-        for model in models.values():
-            # get external parameters with `link_external` and then calculate the pu coeff
-            for instance in model.params_ext.values():
-                ext_name = instance.model
-
-                # '__self__' is a sentinel for self-referencing ExtParam
-                # (e.g. ``ue`` which copies the model's own ``u``)
-                if ext_name == '__self__':
-                    ext_model = model
-                else:
-                    ext_model = self.__dict__[ext_name]
-
+        for owner in models.values():
+            for param in owner.params_ext.values():
                 try:
-                    instance.link_external(ext_model)
+                    parent = owner if param.model == '__self__' else self.__dict__[param.model]
+                    param.link_external(parent)
                 except (IndexError, KeyError) as e:
-                    logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
-                                 model.class_name, instance.name, instance.model,
-                                 instance.indexer.name if instance.indexer else 'None',
-                                 repr(e))
+                    self._report_link_error(owner, param, e)
+                    ret = False
+        return ret
+
+    @staticmethod
+    def _report_link_error(owner, param, e):
+        logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
+                     owner.class_name, param.name, param.model,
+                     getattr(param.indexer, 'name', None), repr(e))
+
+    def _refresh_bound_links(self):
+        """Refresh bound parameters in declaration order for per-unit conversion."""
+        ret = True
+        for owner in self.models.values():
+            for param in owner.params_ext.values():
+                if param.parent_model is None:
+                    continue
+                try:
+                    param._refresh_pu()
+                except (IndexError, KeyError) as e:
+                    self._report_link_error(owner, param, e)
                     ret = False
         return ret
 
     def calc_pu_coeff(self):
         """
-        Perform per unit value conversion.
+        Refresh bound links before conversion to read current device ratings and
+        again afterwards to copy the system-base values from their sources.
 
-        This function calculates the per unit conversion factors, stores input
-        parameters to `vin`, and perform the conversion.
+        This does not recompute previously evaluated services or reinitialize a simulation.
+        Return False if a bound link fails to refresh, otherwise True.
         """
+        if not self._refresh_bound_links():
+            return False
+
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
         # `Sn`, `Vn` and `Zn` are the device bases
-
         Sb = self.config.mva
 
         for mdl in self.models.values():
@@ -828,11 +849,15 @@ class System:
 
             for prop, coeff in coeffs.items():
                 for p in mdl.find_param(prop).values():
+                    if isinstance(p, ExtParam):
+                        continue
                     p.set_pu_coeff(coeff)
 
             # store coeffs and bases back in models.
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
+
+        return self._refresh_bound_links()
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """
@@ -1668,9 +1693,9 @@ class System:
         """
         Set the online status of a device and propagate to dependents.
 
-        Sets ``u.v`` (the device's own status) and recomputes ``ue.v``
-        (effective status) for the device and all downstream dependents
-        recursively via BackRef.
+        Before setup, update only the device's input status (``u``).
+        After setup, also recompute effective status (``ue``) for the
+        device and all downstream dependents recursively via BackRef.
 
         Parameters
         ----------
@@ -1690,12 +1715,12 @@ class System:
             raise KeyError(f"'{model_or_group}' is not a model or group name.")
 
         uid = mdl.idx2uid(idx)
-        old_ue = mdl.ue.v[uid]
-
-        # Set u.v (device's own status)
         mdl.u.v[uid] = value
+        if not self.is_setup:
+            return
 
         # Recompute ue.v for this device
+        old_ue = mdl.ue.v[uid]
         parent_ue = self._get_parent_ue(mdl, uid)
         ue_val = value * parent_ue
         mdl.ue.v[uid] = ue_val
@@ -1710,9 +1735,7 @@ class System:
 
     def get_status(self, model_or_group, idx):
         """
-        Get the effective status of a device.
-
-        Returns ``ue.v`` (effective online status) for the device.
+        Get a device's input status before setup or effective status after setup.
 
         Parameters
         ----------
@@ -1724,7 +1747,7 @@ class System:
         Returns
         -------
         float
-            Effective status value (0 or 1).
+            Online status value (0 or 1).
         """
         if model_or_group in self.groups:
             grp = self.groups[model_or_group]
@@ -1734,8 +1757,7 @@ class System:
         else:
             raise KeyError(f"'{model_or_group}' is not a model or group name.")
 
-        uid = mdl.idx2uid(idx)
-        return self._get_effective_status(mdl, uid)
+        return mdl.get_status(idx)
 
     def find_connected(self, model_or_group, idx):
         """
