@@ -122,15 +122,39 @@ class GENROU(Model):
                            model='Bus',
                            indexer=self.bus)
 
-        # Get initial power from static generator
-        self.p0 = ExtParam(src='p',
+        # Get input active power from the static generator
+        self.p0 = ExtParam(src='p0',
                            model='StaticGen',
                            indexer=self.gen)
 ```
 
-`ExtParam` is essential for models that need configuration or initial conditions
-from other models. The retrieved values are stored locally in a NumPy array and
-can be used in equation strings just like `NumParam`.
+The source `NumParam` determines the per-unit conversion. For example, a line
+with `x=0.1` on a 50 MVA base has `x=0.2` on a 100 MVA system base when the
+voltage bases match. A controller can retrieve the converted reactance with
+`ExtParam(model='ACLine', src='x', indexer=self.line)`. After `setup()`, the
+link has `v=0.2`, `vin=0.1`, and `pu_coeff=2` for that line, regardless of
+the controller's rating.
+
+This rule applies to model and group references and to chains of external
+parameters. Put conversion flags such as `z=True` on the source.
+
+ANDES links models in registration order and parameters in declaration
+order. If an `ExtParam` uses another `ExtParam` as its source or indexer,
+declare the dependency first. For links across models, register the model
+providing that external parameter first.
+
+Linked values are local copies, so later edits to the source do not automatically
+update the link. `System.calc_pu_coeff()` refreshes bound parameter links before
+conversion so each model sees current device ratings. It then recalculates
+per-unit values from `vin` and refreshes the links again to copy the converted
+values. It returns `False` if a refresh fails. After correcting an invalid
+reference, call `System.link_ext_param()` to resolve it. Per-unit conversion
+leaves the device's effective status `ue` under the control of status
+propagation (see {doc}`variables`).
+
+Set device ratings before `setup()` when possible. Recalculation updates
+linked arrays in place when their shape and dtype match. It does not
+recompute cached service values such as the inertia weights in `COI`.
 
 ```{eval-rst}
 .. autoclass:: andes.core.param.ExtParam

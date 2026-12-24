@@ -606,6 +606,11 @@ def _parse_line(raw, system, cfg):
             'rate_a': data[cols['rate_a']],
             'rate_b': data[cols['rate_b']],
             'rate_c': data[cols['rate_c']],
+            # line shunts at the I and J ends; blank fields default to zero
+            'g1': data[cols['gi']] or 0.0, 'b1': data[cols['bi']] or 0.0,
+            'g2': data[cols['gj']] or 0.0, 'b2': data[cols['bj']] or 0.0,
+            # R, X, B and the line shunts are in p.u. on the system base
+            'Sn': system.config.mva,
             'Vn1': system.Bus.get(src='Vn', idx=data[cols['bus1']], attr='v'),
             'Vn2': system.Bus.get(src='Vn', idx=data[cols['bus2']], attr='v'),
         }

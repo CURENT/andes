@@ -12,9 +12,26 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
+  were ignored.
+- Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``
+  and ``b1`` of ``bus1`` instead of ``g2`` and ``b2``. Results change for lines and
+  transformers with these parameters, including PSS/E transformers with
+  magnetizing admittance.
+- `ExtParam` now inherits per-unit values and conversion factors from its
+  source. This corrects monitored line impedance in `REPCA1` and inertia
+  weights in `COI` for generators with different ratings. Custom models that
+  relied on input-base values in a group link can read `vin` after setup.
+  Declare conversion flags on the source `NumParam`.
+- Fix reading MATPOWER cases with `baseMVA` and PSS/E raw files with `SBASE`
+  other than 100. Line impedances (and MATPOWER bus shunts) were read on the
+  system base but converted again from the default device base of 100 MVA,
+  which scaled them by the system base / 100.
 - Validate initialization dependencies of Observable values, discrete flags,
   and limiter bounds. Custom models with cyclic flag dependencies or missing
   iterative initialization expressions now raise `ValueError` during prepare.
+- Fix the MATPOWER parser dropping the phase shift of branches with a tap
+  ratio of 0 (which MATPOWER reads as 1.0) and a nonzero shift angle.
 
 ## v2.0 Notes
 

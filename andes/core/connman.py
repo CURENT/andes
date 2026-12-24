@@ -9,7 +9,7 @@ the ``set_status`` / ``propagate_init_status`` framework in ``System``.
 import logging
 
 from andes.utils.misc import elapsed
-from andes.shared import np, sparse, spmatrix
+from andes.shared import np
 
 logger = logging.getLogger(__name__)
 
@@ -146,13 +146,11 @@ class ConnMan:
         """
         Bus = self.system.Bus
 
-        os = [0] * len(u)
-
-        # find islanded buses from sparse degree vector (avoid dense allocation)
-        degree_sp = sparse(spmatrix(u, to, os, (n, 1), 'd') +
-                           spmatrix(u, fr, os, (n, 1), 'd'))
-        connected = set(int(i) for i in degree_sp.I)
-        Bus.islanded_buses = [i for i in range(n) if i not in connected]
+        connected = [False] * n
+        for f, t, status in zip(fr, to, u):
+            if status != 0:
+                connected[f] = connected[t] = True
+        Bus.islanded_buses = [i for i, active in enumerate(connected) if not active]
 
         # store `a` and `v` indices for zeroing out residuals
         Bus.islanded_a = np.array(Bus.islanded_buses)

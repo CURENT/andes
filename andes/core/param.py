@@ -683,6 +683,11 @@ class ExtParam(NumParam):
     """
     A parameter whose values are retrieved from an external model or group.
 
+    The source parameter owns per-unit conversion. After setup, a link to
+    a numeric parameter copies the source's system-base value (``v``), input
+    value (``vin``), and conversion factor (``pu_coeff``). Declare conversion
+    flags such as ``z=True`` on the source ``NumParam``.
+
     Parameters
     ----------
     model : str
@@ -732,64 +737,70 @@ class ExtParam(NumParam):
         pass
 
     def link_external(self, ext_model):
-        """
-        Update parameter values provided by external models. This needs to be called before pu conversion.
+        """Bind an external parameter and copy the resolved values."""
+        if isinstance(self.indexer, ExtParam) and self.indexer.parent_model is None:
+            raise KeyError(f'ExtParam indexer {self.indexer.name!r} must be linked first')
 
-        Parameters
-        ----------
-        ext_model : Model, Group
-            Instance of the parent model or group, provided by the System calling this method.
+        if hasattr(ext_model, '_idx2model'):
+            selection = ext_model._select(self.src, self.indexer.v, self.allow_none)
+            sources = selection.sources
+        else:
+            selection = None
+            sources = (ext_model.__dict__[self.src],)
 
-        """
+        for source in sources:
+            if isinstance(source, ExtParam) and source.parent_model is None:
+                raise KeyError(f'ExtParam source {source.owner.class_name}.{source.name} must be linked first')
+
+        if selection is None:
+            self._copy_model_values(ext_model, sources[0])
+        else:
+            self._store('v', selection.get('v', self.default))
+            try:
+                self._store('vin', selection.get('vin', self.default))
+                self._store('pu_coeff', selection.get('pu_coeff', self.default))
+            except (KeyError, TypeError):  # IdxParam or missing conversion metadata
+                pass
         self.parent_model = ext_model
 
-        if hasattr(ext_model, "_idx2model"):
-            # copy properties from models in the group
+    def _refresh_pu(self):
+        """Refresh an established link during per-unit conversion."""
+        self.link_external(self.parent_model)
 
-            # TODO: the three `get` calls below is a bit inefficient - same loops for three times
-            try:
-                self.v = ext_model.get(src=self.src, idx=self.indexer.v, attr='v',
-                                       allow_none=self.allow_none, default=self.default)
-            except IndexError:
-                pass
-
-            try:
-                self.vin = ext_model.get(src=self.src, idx=self.indexer.v, attr='vin',
-                                         allow_none=self.allow_none, default=self.default)
-
-                self.pu_coeff = ext_model.get(src=self.src, idx=self.indexer.v, attr='pu_coeff',
-                                              allow_none=self.allow_none, default=self.default)
-            except KeyError:  # idx param without vin
-                pass
-            except TypeError:  # vin or pu_coeff is None
-                pass
-
+    def _store(self, attr, values):
+        """Preserve array references cached by the evaluator when storage is compatible."""
+        old = getattr(self, attr)
+        if (isinstance(old, np.ndarray) and isinstance(values, np.ndarray)
+                and old.shape == values.shape and old.dtype == values.dtype):
+            old[...] = values
         else:
-            if self.allow_none:
-                raise NotImplementedError(f"{self.name}: allow_none not implemented for Model")
+            setattr(self, attr, values)
 
-            parent_instance = ext_model.__dict__[self.src]
-            self.property = dict(parent_instance.property)
+    def _copy_model_values(self, ext_model, parent_instance):
+        if self.allow_none:
+            raise NotImplementedError(f"{self.name}: allow_none not implemented for Model")
 
-            if self.indexer is None:
-                # if `idx` is None, retrieve all the values
-                uid = np.arange(ext_model.n)
-            else:
-                if len(self.indexer.v) == 0:
-                    return
-                else:
-                    uid = ext_model.idx2uid(self.indexer.v)
+        self.property = dict(parent_instance.property)
+        if self.indexer is None:
+            uid = np.arange(ext_model.n)
+        elif len(self.indexer.v) == 0:
+            return
+        else:
+            uid = ext_model.idx2uid(self.indexer.v)
 
-            # pull in values
-            if isinstance(parent_instance.v, np.ndarray):
-                self.v = parent_instance.v[uid]
-            else:
-                self.v = [parent_instance.v[i] for i in uid]
-            try:
-                self.vin = parent_instance.vin[uid]
-                self.pu_coeff = parent_instance.pu_coeff[uid]
-            except (KeyError, AttributeError, TypeError):
-                pass
+        self._copy_model_v(parent_instance, uid)
+        try:
+            self._store('vin', parent_instance.vin[uid])
+            self._store('pu_coeff', parent_instance.pu_coeff[uid])
+        except (KeyError, AttributeError, TypeError):
+            pass
+
+    def _copy_model_v(self, parent_instance, uid):
+        """Copy the selected values from a model parameter."""
+        if isinstance(parent_instance.v, np.ndarray):
+            self._store('v', parent_instance.v[uid])
+        else:
+            self.v = [parent_instance.v[i] for i in uid]
 
     def to_array(self):
         """
@@ -800,3 +811,22 @@ class ExtParam(NumParam):
             return
 
         NumParam.to_array(self)
+
+
+class EffectiveStatus(ExtParam):
+    """Link to the device's own status until setup propagates parent outages."""
+
+    def __init__(self):
+        super().__init__(model='__self__', src='u', info='effective online status',
+                         tex_name='u_e', export=False)
+
+    def _copy_model_v(self, parent_instance, uid):
+        if not self.owner.system.is_setup:
+            return super()._copy_model_v(parent_instance, uid)
+
+        # A mismatch can also reflect a parent outage. Let set_status resolve it.
+        for i in np.flatnonzero(parent_instance.v != self.v):
+            self.owner.set_status(self.owner.idx.v[i], parent_instance.v[i])
+
+    def _refresh_pu(self):
+        """Status propagation maintains the live value independently of conversion."""

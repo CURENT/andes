@@ -77,7 +77,12 @@ class Test5Bus(unittest.TestCase):
 
         self.ss.PFlow.run()
         if self.ss.PFlow.config.init_tds == 0:
+            line = self.ss.Line
+            line.set_status(line.idx.v[0], 0)
             self.ss.reset()
+            # Cached equation inputs must reflect reset before power flow runs again.
+            self.assertEqual(line.get_inputs()['ue'][0], 1)
+            self.assertIs(line.get_inputs()['ue'], line.ue.v)
             self.ss.PFlow.run()
 
     def test_alter_param(self):

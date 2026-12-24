@@ -825,8 +825,8 @@ class DeviceFinder(BaseService):
         if added:
             mdl = system.models[add_to_model]
             mdl.list2array()
-            mdl.refresh_inputs()
-            system.link_ext_param({mdl.name: mdl})
+            system.link_ext_param(mdl)
+            mdl.get_inputs(refresh=True)
 
 
 class OperationService(BaseService):

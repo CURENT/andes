@@ -27,7 +27,7 @@ from andes.core.model.modelcache import ModelCache, cache_field
 from andes.core.model.modelcall import ModelCall
 from andes.core.model.model_evaluator import ModelEvaluator
 from andes.core.model.initplan import InitPass
-from andes.core.param import ExtParam
+from andes.core.param import EffectiveStatus, ExtParam
 from andes.core.observable import Observable
 from andes.core.service import (ApplyFunc, BackRef, BaseService, ConstService,
                                 DeviceFinder, ExtService, FlagValue,
@@ -310,20 +310,8 @@ class Model:
         self.debug_equations = list()  # variable names for debugging corresponding equation
         self.non_top_level = list()  # list of non-top-level components
 
-        # effective online status: equals ``u`` by default, but may be
-        # overwritten by status propagation (parent offline → child offline).
-        # Models should use ``ue`` instead of ``u`` in equations so that
-        # turning off a parent device automatically disables its children.
-        #
-        # Implemented as an ExtParam(model='__self__') so the value is
-        # retrieved during ``link_ext_param()`` — well before any routine's
-        # ``s_update`` — and is therefore available to all models regardless
-        # of their ``flags.pflow`` / ``flags.tds`` settings.
-        self.ue = ExtParam(model='__self__', src='u',
-                           info='effective online status',
-                           tex_name='u_e',
-                           export=False,
-                           )
+        # Equations use ue so a parent outage can disable this device independently of u.
+        self.ue = EffectiveStatus()
 
         self._replaced = None  # bool array marking devices replaced by dynamic models
         self.evaluator = ModelEvaluator(self)
@@ -687,11 +675,10 @@ class Model:
 
     def get_status(self, idx=None):
         """
-        Get the effective online status of a device or all devices.
+        Get the online status of a device or all devices.
 
-        When ``idx`` is ``None``, returns the full ``ue.v`` array for
-        all devices. Otherwise, returns the scalar status for the
-        given device.
+        Before setup, read the device's current input status (``u``).
+        After setup, read its effective status (``ue``), including parent outages.
 
         Parameters
         ----------
@@ -702,11 +689,12 @@ class Model:
         Returns
         -------
         float or numpy.ndarray
-            Effective status value(s) (0 or 1).
+            Online status value(s) (0 or 1).
         """
+        values = self.ue.v if self.system.is_setup else self.u.v
         if idx is None:
-            return self.ue.v
-        return self.system.get_status(self.class_name, idx)
+            return np.asarray(values)
+        return values[self.idx2uid(idx)]
 
     def alter(self, src, idx, value, attr='v'):
         """
