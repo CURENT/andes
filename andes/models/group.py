@@ -295,7 +295,7 @@ class GroupBase:
 
     def get_status(self, idx):
         """
-        Get the effective online status of a device.
+        Get a device's input status before setup or effective status after setup.
 
         Parameters
         ----------
@@ -305,7 +305,7 @@ class GroupBase:
         Returns
         -------
         float
-            Effective status value (0 or 1).
+            Online status value (0 or 1).
         """
         mdl = self.idx2model(idx)
         return mdl.get_status(idx)

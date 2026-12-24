@@ -208,10 +208,13 @@ self.P = Algeb(e_str='Pgen - Pload')
 
 #### Device Status: `u` vs `ue`
 
-Every model has a `u` parameter (own online status, from input data) and a `ue`
-service (effective status, accounting for parent devices). Use **`ue`** in
-`e_str` to ensure equations are zeroed out when the device or any of its
-ancestors (bus, generator, exciter, etc.) is offline:
+Every model has an input status `u` and an effective status `ue`.
+Before setup, `get_status()` reads the current `u`. Setup initializes `ue`
+from `u` and propagates parent outages. After setup, `get_status()` reads `ue`.
+Use `set_status()` to change a device's status and update its dependents.
+
+Use **`ue`** in `e_str` to zero out equations when the device or any of its
+ancestors (bus, generator, exciter, etc.) is offline.
 
 ```python
 # Correct: equation respects parent status

@@ -740,10 +740,18 @@ class System:
     def link_ext_param(self, model=None):
         """
         Link external parameters in model and parameter declaration order.
+
+        After setup, explicit relinking also applies direct edits to ``u.v``
+        on the selected models through normal status propagation.
         """
         models = self.models if model is None else self._get_models(model)
-        # An earlier link (e.g. during parsing) must not hide a forward reference.
         for mdl in models.values():
+            if self.is_setup:
+                # A mismatch may also be an inherited outage. Let set_status resolve it.
+                for uid in np.flatnonzero(mdl.u.v != mdl.ue.v):
+                    mdl.set_status(mdl.idx.v[uid], mdl.u.v[uid])
+
+            # An earlier link (e.g. during parsing) must not hide a forward reference.
             for param in mdl.params_ext.values():
                 param.parent_model = None
 
@@ -1728,9 +1736,7 @@ class System:
 
     def get_status(self, model_or_group, idx):
         """
-        Get the effective status of a device.
-
-        Returns ``ue.v`` (effective online status) for the device.
+        Get a device's input status before setup or effective status after setup.
 
         Parameters
         ----------
@@ -1742,7 +1748,7 @@ class System:
         Returns
         -------
         float
-            Effective status value (0 or 1).
+            Online status value (0 or 1).
         """
         if model_or_group in self.groups:
             grp = self.groups[model_or_group]
@@ -1752,8 +1758,7 @@ class System:
         else:
             raise KeyError(f"'{model_or_group}' is not a model or group name.")
 
-        uid = mdl.idx2uid(idx)
-        return self._get_effective_status(mdl, uid)
+        return mdl.get_status(idx)
 
     def find_connected(self, model_or_group, idx):
         """

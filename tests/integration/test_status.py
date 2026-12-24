@@ -7,7 +7,41 @@ via BackRef from parent models to child controllers.
 
 import unittest
 
+import numpy as np
+
 import andes
+
+
+class TestStatusLifecycle(unittest.TestCase):
+
+    def test_status_before_setup(self):
+        """Read current inputs until setup accounts for offline parents."""
+        ss = andes.load(andes.get_case('ieee14/ieee14_conn.xlsx'), setup=False,
+                        default_config=True, no_output=True)
+        self.assertEqual(ss.get_status('Bus', 15), 0)
+        ss.Bus.set('u', 15, 1)
+        self.assertEqual(ss.ACNode.get_status(15), 1)
+        ss.Bus.u.v[ss.Bus.idx2uid(15)] = 0
+        self.assertEqual(ss.Bus.get_status()[ss.Bus.idx2uid(15)], 0)
+        self.assertEqual(ss.Line.get_status('Line_21'), 1)
+
+        self.assertTrue(ss.setup())
+        self.assertEqual(ss.Line.get_status('Line_21'), 0)
+
+    def test_relink_after_direct_status_edit(self):
+        """A direct load outage followed by relinking should match set_status()."""
+        case = andes.get_case('ieee14/ieee14_full.xlsx')
+        expected = andes.load(case, default_config=True, no_output=True)
+        actual = andes.load(case, default_config=True, no_output=True)
+        idx = expected.PQ.idx.v[0]
+        expected.PQ.set_status(idx, 0)
+        actual.PQ.u.v[0] = 0
+        self.assertTrue(actual.link_ext_param('PQ'))
+
+        self.assertEqual(actual.PQ.get_status(idx), expected.PQ.get_status(idx))
+        self.assertTrue(expected.PFlow.run())
+        self.assertTrue(actual.PFlow.run())
+        np.testing.assert_allclose(actual.dae.xy, expected.dae.xy)
 
 
 class TestStatusPropagation(unittest.TestCase):
@@ -18,8 +52,7 @@ class TestStatusPropagation(unittest.TestCase):
     """
 
     def setUp(self):
-        # Use routine='tds' so TDS-only models (exciters, governors, PSS)
-        # get initialized and their ue ConstService is evaluated.
+        # Initialize TDS-only models (exciters, governors, PSS).
         self.ss = andes.run(
             andes.get_case('kundur/kundur_st2cut.xlsx'),
             default_config=True,
@@ -146,24 +179,19 @@ class TestStatusPropagation(unittest.TestCase):
         self.assertEqual(ss.ST2CUT.ue.v[0], 0)
 
     def test_get_status_returns_ue(self):
-        """get_status should return ue for models with ue, u for models without."""
+        """After setup, get_status includes outages inherited from a parent."""
         ss = self.ss
 
         # Ensure all online
         ss.set_status('GENROU', 1, 1)
 
-        # GENROU has no ue ConstService -> returns u.v
         self.assertEqual(ss.get_status('GENROU', 1), 1)
-
-        # EXDC2 has ue -> returns ue.v
         self.assertEqual(ss.get_status('EXDC2', 1), 1)
 
         # Turn off generator
         ss.set_status('GENROU', 1, 0)
 
-        # GENROU get_status returns u.v = 0
         self.assertEqual(ss.get_status('GENROU', 1), 0)
-        # EXDC2 get_status returns ue.v = 0 (parent off)
         self.assertEqual(ss.get_status('EXDC2', 1), 0)
 
     def test_get_status_group_level(self):
@@ -229,7 +257,7 @@ class TestInitPropagation(unittest.TestCase):
         """propagate_init_status should set children ue=0 for an offline generator."""
         ss = self.ss
 
-        # Simulate generator offline at init (u=0 from input data -> ue=0 after service eval)
+        # Simulate a generator initialized offline.
         ss.GENROU.u.v[0] = 0
         ss.GENROU.ue.v[0] = 0
 

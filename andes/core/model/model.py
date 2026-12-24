@@ -675,11 +675,10 @@ class Model:
 
     def get_status(self, idx=None):
         """
-        Get the effective online status of a device or all devices.
+        Get the online status of a device or all devices.
 
-        When ``idx`` is ``None``, returns the full ``ue.v`` array for
-        all devices. Otherwise, returns the scalar status for the
-        given device.
+        Before setup, read the device's current input status (``u``).
+        After setup, read its effective status (``ue``), including parent outages.
 
         Parameters
         ----------
@@ -690,11 +689,12 @@ class Model:
         Returns
         -------
         float or numpy.ndarray
-            Effective status value(s) (0 or 1).
+            Online status value(s) (0 or 1).
         """
+        values = self.ue.v if self.system.is_setup else self.u.v
         if idx is None:
-            return self.ue.v
-        return self.system.get_status(self.class_name, idx)
+            return np.asarray(values)
+        return values[self.idx2uid(idx)]
 
     def alter(self, src, idx, value, attr='v'):
         """
