@@ -136,8 +136,14 @@ link has `v=0.2`, `vin=0.1`, and `pu_coeff=2` for that line, regardless of
 the controller's rating.
 
 This rule applies to model and group references and to chains of external
-parameters. Put conversion flags such as `z=True` on the source. The linked
-values are local copies, so later edits to the source do not automatically
+parameters. Put conversion flags such as `z=True` on the source.
+
+ANDES links models in registration order and parameters in declaration
+order. If an `ExtParam` uses another `ExtParam` as its source or indexer,
+declare the dependency first. For links across models, register the model
+providing that external parameter first.
+
+Linked values are local copies, so later edits to the source do not automatically
 update the link. Calling `System.calc_pu_coeff()` recalculates per-unit values
 from `vin` and refreshes existing links to the converted parameters. It returns
 `False` if a refresh fails. After correcting an invalid reference, call

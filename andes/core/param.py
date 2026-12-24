@@ -736,15 +736,15 @@ class ExtParam(NumParam):
         """
         pass
 
-    def link_external(self, ext_model, *, pending=(), converted=None):
+    def link_external(self, ext_model, *, converted=None):
         """
-        Copy source values, returning False if a dependency must link first.
+        Copy source values. External indexers and sources must already be linked.
 
         During per-unit conversion, refresh only links whose sources changed.
         A successful initial link establishes the parent for future refreshes.
         """
-        if isinstance(self.indexer, ExtParam) and self.indexer in pending:
-            return False
+        if isinstance(self.indexer, ExtParam) and self.indexer.parent_model is None:
+            raise KeyError(f'ExtParam indexer {self.indexer.name!r} must be linked first')
 
         if hasattr(ext_model, '_idx2model'):
             selection = ext_model._select(self.src, self.indexer.v, self.allow_none)
@@ -753,10 +753,11 @@ class ExtParam(NumParam):
             selection = None
             sources = (ext_model.__dict__[self.src],)
 
-        if any(src in pending for src in sources):
-            return False
+        for source in sources:
+            if isinstance(source, ExtParam) and source.parent_model is None:
+                raise KeyError(f'ExtParam source {source.owner.class_name}.{source.name} must be linked first')
         if converted is not None and converted.isdisjoint(sources):
-            return True
+            return
 
         if selection is not None:
             self.v = selection.get('v', self.default)
@@ -771,7 +772,6 @@ class ExtParam(NumParam):
         self.parent_model = ext_model
         if converted is not None:
             converted.add(self)
-        return True
 
     def _copy_model_values(self, ext_model, parent_instance):
         if self.allow_none:

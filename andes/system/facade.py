@@ -739,38 +739,33 @@ class System:
 
     def link_ext_param(self, model=None):
         """
-        Retrieve values for ``ExtParam`` for the given models.
+        Link external parameters in model and parameter declaration order.
         """
         models = self.models if model is None else self._get_models(model)
+        # An earlier link (e.g. during parsing) must not hide a forward reference.
+        for mdl in models.values():
+            for param in mdl.params_ext.values():
+                param.parent_model = None
         return self._resolve_ext_param_dependencies(models)
 
     def _resolve_ext_param_dependencies(self, models, converted=None):
-        """Resolve links in dependency order, or refresh previously bound links."""
-        pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()
-                   if converted is None or p.parent_model is not None}
+        """Link in declaration order, or refresh existing links after conversion."""
         ret = True
-        while pending:
-            count = len(pending)
-            for param, owner in list(pending.items()):
+        for owner in models.values():
+            for param in owner.params_ext.values():
                 try:
                     if converted is None:
-                        param.parent_model = None
                         parent = owner if param.model == '__self__' else self.__dict__[param.model]
                     else:
                         parent = param.parent_model
-                    if not param.link_external(parent, pending=pending, converted=converted):
-                        continue
+                        if parent is None:
+                            continue
+                    param.link_external(parent, converted=converted)
                 except (IndexError, KeyError) as e:
                     logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
                                  owner.class_name, param.name, param.model,
                                  getattr(param.indexer, 'name', None), repr(e))
                     ret = False
-                del pending[param]
-
-            if len(pending) == count:
-                blocked = ', '.join(f'{mdl.class_name}.{p.name}' for p, mdl in pending.items())
-                logger.error('Circular ExtParam dependency blocks %s', blocked)
-                return False
         return ret
 
     def calc_pu_coeff(self):
