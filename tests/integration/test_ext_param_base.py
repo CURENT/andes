@@ -33,9 +33,12 @@ class TestExtParamBase(unittest.TestCase):
                 np.testing.assert_allclose(param.pu_coeff, [0.5, 2.0])
                 np.testing.assert_allclose(param.v, [0.15, 0.2])
 
+        # The equation evaluator keeps references to the linked arrays.
+        inputs = ss.PQ.get_inputs()
         ss.Line.Sn.v[0] = 100.0
         self.assertTrue(ss.calc_pu_coeff())
-        np.testing.assert_allclose(ss.PQ.nested.v, [0.15, 0.1])
+        for name in ('direct_x', 'group_x', 'nested'):
+            np.testing.assert_allclose(inputs[name], [0.15, 0.1])
         np.testing.assert_allclose(ss.PQ.nested.pu_coeff, [0.5, 1.0])
 
     def test_forward_reference_reports_unlinked_source(self):

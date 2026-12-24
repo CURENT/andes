@@ -149,6 +149,10 @@ from `vin` and refreshes existing links to the converted parameters. It returns
 `False` if a refresh fails. After correcting an invalid reference, call
 `System.link_ext_param()` to resolve it.
 
+Set device ratings before `setup()` when possible. Recalculation updates
+linked arrays in place when their shape and dtype match. It does not
+recompute cached service values such as the inertia weights in `COI`.
+
 ```{eval-rst}
 .. autoclass:: andes.core.param.ExtParam
    :members:

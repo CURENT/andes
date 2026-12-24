@@ -736,13 +736,14 @@ class ExtParam(NumParam):
         """
         pass
 
-    def link_external(self, ext_model, *, converted=None):
-        """
-        Copy source values. External indexers and sources must already be linked.
+    def link_external(self, ext_model):
+        """Bind an external parameter and copy the resolved values."""
+        sources, selection = self.resolve_sources(ext_model)
+        self.copy_values(ext_model, sources, selection)
+        self.parent_model = ext_model
 
-        During per-unit conversion, refresh only links whose sources changed.
-        A successful initial link establishes the parent for future refreshes.
-        """
+    def resolve_sources(self, ext_model):
+        """Return the source parameters and the group selection, if applicable."""
         if isinstance(self.indexer, ExtParam) and self.indexer.parent_model is None:
             raise KeyError(f'ExtParam indexer {self.indexer.name!r} must be linked first')
 
@@ -756,22 +757,28 @@ class ExtParam(NumParam):
         for source in sources:
             if isinstance(source, ExtParam) and source.parent_model is None:
                 raise KeyError(f'ExtParam source {source.owner.class_name}.{source.name} must be linked first')
-        if converted is not None and converted.isdisjoint(sources):
-            return
+        return sources, selection
 
-        if selection is not None:
-            self.v = selection.get('v', self.default)
-            try:
-                self.vin = selection.get('vin', self.default)
-                self.pu_coeff = selection.get('pu_coeff', self.default)
-            except (KeyError, TypeError):  # IdxParam or missing conversion metadata
-                pass
+    def _store(self, attr, values):
+        """Preserve array references cached by the evaluator when storage is compatible."""
+        old = getattr(self, attr)
+        if (isinstance(old, np.ndarray) and isinstance(values, np.ndarray)
+                and old.shape == values.shape and old.dtype == values.dtype):
+            old[...] = values
         else:
-            self._copy_model_values(ext_model, sources[0])
+            setattr(self, attr, values)
 
-        self.parent_model = ext_model
-        if converted is not None:
-            converted.add(self)
+    def copy_values(self, ext_model, sources, selection):
+        """Copy values and conversion metadata using a single resolved lookup."""
+        if selection is None:
+            self._copy_model_values(ext_model, sources[0])
+            return
+        self._store('v', selection.get('v', self.default))
+        try:
+            self._store('vin', selection.get('vin', self.default))
+            self._store('pu_coeff', selection.get('pu_coeff', self.default))
+        except (KeyError, TypeError):  # IdxParam or missing conversion metadata
+            pass
 
     def _copy_model_values(self, ext_model, parent_instance):
         if self.allow_none:
@@ -786,12 +793,12 @@ class ExtParam(NumParam):
             uid = ext_model.idx2uid(self.indexer.v)
 
         if isinstance(parent_instance.v, np.ndarray):
-            self.v = parent_instance.v[uid]
+            self._store('v', parent_instance.v[uid])
         else:
             self.v = [parent_instance.v[i] for i in uid]
         try:
-            self.vin = parent_instance.vin[uid]
-            self.pu_coeff = parent_instance.pu_coeff[uid]
+            self._store('vin', parent_instance.vin[uid])
+            self._store('pu_coeff', parent_instance.pu_coeff[uid])
         except (KeyError, AttributeError, TypeError):
             pass
 

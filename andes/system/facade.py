@@ -746,25 +746,40 @@ class System:
         for mdl in models.values():
             for param in mdl.params_ext.values():
                 param.parent_model = None
-        return self._resolve_ext_param_dependencies(models)
 
-    def _resolve_ext_param_dependencies(self, models, converted=None):
-        """Link in declaration order, or refresh existing links after conversion."""
         ret = True
         for owner in models.values():
             for param in owner.params_ext.values():
                 try:
-                    if converted is None:
-                        parent = owner if param.model == '__self__' else self.__dict__[param.model]
-                    else:
-                        parent = param.parent_model
-                        if parent is None:
-                            continue
-                    param.link_external(parent, converted=converted)
+                    parent = owner if param.model == '__self__' else self.__dict__[param.model]
+                    param.link_external(parent)
                 except (IndexError, KeyError) as e:
-                    logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
-                                 owner.class_name, param.name, param.model,
-                                 getattr(param.indexer, 'name', None), repr(e))
+                    self._report_link_error(owner, param, e)
+                    ret = False
+        return ret
+
+    @staticmethod
+    def _report_link_error(owner, param, e):
+        logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
+                     owner.class_name, param.name, param.model,
+                     getattr(param.indexer, 'name', None), repr(e))
+
+    def _refresh_converted_links(self, converted):
+        """Refresh bound links in declaration order, including chains of converted parameters."""
+        ret = True
+        for owner in self.models.values():
+            for param in owner.params_ext.values():
+                parent = param.parent_model
+                if parent is None:
+                    continue
+                try:
+                    sources, selection = param.resolve_sources(parent)
+                    if converted.isdisjoint(sources):
+                        continue
+                    param.copy_values(parent, sources, selection)
+                    converted.add(param)
+                except (IndexError, KeyError) as e:
+                    self._report_link_error(owner, param, e)
                     ret = False
         return ret
 
@@ -772,6 +787,7 @@ class System:
         """
         Convert parameters to system per unit and refresh their external references.
 
+        This does not recompute previously evaluated services or reinitialize a simulation.
         Return False if any external reference fails to link, otherwise True.
         """
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
@@ -837,7 +853,7 @@ class System:
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
 
-        return self._resolve_ext_param_dependencies(self.models, converted)
+        return self._refresh_converted_links(converted)
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """
