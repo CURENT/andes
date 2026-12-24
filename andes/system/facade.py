@@ -360,6 +360,11 @@ class System:
         self.is_setup = False
         self.setup()
 
+        # Setup replaces arrays referenced by cached inputs and equation arguments.
+        for mdl in self.models.values():
+            if mdl._input:
+                mdl.get_inputs(refresh=True)
+
     def add(self, model_name, param_dict=None, **kwargs):
         """
         Add a device instance for an existing model.
