@@ -10,6 +10,7 @@ import unittest
 import numpy as np
 
 import andes
+from andes.core import ExtParam
 
 
 class TestStatusLifecycle(unittest.TestCase):
@@ -19,7 +20,7 @@ class TestStatusLifecycle(unittest.TestCase):
         ss = andes.load(andes.get_case('ieee14/ieee14_conn.xlsx'), setup=False,
                         default_config=True, no_output=True)
         self.assertEqual(ss.get_status('Bus', 15), 0)
-        ss.Bus.set('u', 15, 1)
+        ss.Bus.set_status(15, 1)
         self.assertEqual(ss.ACNode.get_status(15), 1)
         ss.Bus.u.v[ss.Bus.idx2uid(15)] = 0
         self.assertEqual(ss.Bus.get_status()[ss.Bus.idx2uid(15)], 0)
@@ -27,6 +28,36 @@ class TestStatusLifecycle(unittest.TestCase):
 
         self.assertTrue(ss.setup())
         self.assertEqual(ss.Line.get_status('Line_21'), 0)
+
+        # Restoring input parameters must preserve the inherited outage.
+        for param in ss.Line.num_params.values():
+            param.restore()
+        self.assertEqual(ss.Line.get_status('Line_21'), 0)
+
+    def test_status_links_during_conversion(self):
+        """Ordinary links follow their sources while ue retains the parent outage."""
+        ss = andes.load(andes.get_case('ieee14/ieee14_conn.xlsx'), setup=False,
+                        default_config=True, no_output=True)
+        line = ss.Line
+        line.own = ExtParam(model='__self__', src='u', export=False)
+        line.effective = ExtParam(model='__self__', src='ue', export=False)
+        self.assertTrue(ss.setup())
+        self.assertEqual(line.get('effective', 'Line_21'), 0)
+
+        for value in (0, 1):
+            line.set_status('Line_21', value)
+            self.assertTrue(ss.calc_pu_coeff())
+            self.assertEqual(line.get('own', 'Line_21'), value)
+            self.assertEqual(line.get_status('Line_21'), 0)
+
+    def test_discovered_device_status(self):
+        """The equation inputs include devices added during setup."""
+        ss = andes.load(andes.get_case('ieee14/ieee14_solar.xlsx'), setup=False,
+                        default_config=True, no_output=True)
+        before = ss.BusFreq.n
+        self.assertTrue(ss.setup())
+        self.assertGreater(ss.BusFreq.n, before)
+        np.testing.assert_array_equal(ss.BusFreq.get_inputs()['ue'], ss.BusFreq.u.v)
 
     def test_relink_after_direct_status_edit(self):
         """A direct load outage followed by relinking should match set_status()."""

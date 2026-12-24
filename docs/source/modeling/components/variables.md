@@ -211,7 +211,13 @@ self.P = Algeb(e_str='Pgen - Pload')
 Every model has an input status `u` and an effective status `ue`.
 Before setup, `get_status()` reads the current `u`. Setup initializes `ue`
 from `u` and propagates parent outages. After setup, `get_status()` reads `ue`.
-Use `set_status()` to change a device's status and update its dependents.
+Before setup, `set_status()` edits `u`. After setup, it also propagates the
+change to dependent devices.
+
+`ue` is a specialized `ExtParam` whose live value belongs to status propagation.
+Restoring input parameters or recalculating per-unit values preserves inherited
+outages. Explicitly relinking after setup applies direct edits to `u.v` through
+`set_status()`.
 
 Use **`ue`** in `e_str` to zero out equations when the device or any of its
 ancestors (bus, generator, exciter, etc.) is offline.

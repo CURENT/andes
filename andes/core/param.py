@@ -763,6 +763,10 @@ class ExtParam(NumParam):
                 pass
         self.parent_model = ext_model
 
+    def _refresh_pu(self):
+        """Refresh an established link during per-unit conversion."""
+        self.link_external(self.parent_model)
+
     def _store(self, attr, values):
         """Preserve array references cached by the evaluator when storage is compatible."""
         old = getattr(self, attr)
@@ -784,15 +788,19 @@ class ExtParam(NumParam):
         else:
             uid = ext_model.idx2uid(self.indexer.v)
 
-        if isinstance(parent_instance.v, np.ndarray):
-            self._store('v', parent_instance.v[uid])
-        else:
-            self.v = [parent_instance.v[i] for i in uid]
+        self._copy_model_v(parent_instance, uid)
         try:
             self._store('vin', parent_instance.vin[uid])
             self._store('pu_coeff', parent_instance.pu_coeff[uid])
         except (KeyError, AttributeError, TypeError):
             pass
+
+    def _copy_model_v(self, parent_instance, uid):
+        """Copy the selected values from a model parameter."""
+        if isinstance(parent_instance.v, np.ndarray):
+            self._store('v', parent_instance.v[uid])
+        else:
+            self.v = [parent_instance.v[i] for i in uid]
 
     def to_array(self):
         """
@@ -803,3 +811,22 @@ class ExtParam(NumParam):
             return
 
         NumParam.to_array(self)
+
+
+class EffectiveStatus(ExtParam):
+    """Link to the device's own status until setup propagates parent outages."""
+
+    def __init__(self):
+        super().__init__(model='__self__', src='u', info='effective online status',
+                         tex_name='u_e', export=False)
+
+    def _copy_model_v(self, parent_instance, uid):
+        if not self.owner.system.is_setup:
+            return super()._copy_model_v(parent_instance, uid)
+
+        # A mismatch can also reflect a parent outage. Let set_status resolve it.
+        for i in np.flatnonzero(parent_instance.v != self.v):
+            self.owner.set_status(self.owner.idx.v[i], parent_instance.v[i])
+
+    def _refresh_pu(self):
+        """Status propagation maintains the live value independently of conversion."""

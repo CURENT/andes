@@ -300,6 +300,8 @@ class System:
             ret = False
 
         self.find_devices()    # find or add required devices
+        # Links that read effective status need parent outages before conversion.
+        self.propagate_init_status()
         self._report_param_corrections()
         self._check_setpoints()
 
@@ -314,8 +316,6 @@ class System:
         self.store_sparse_pattern(self.exist.pflow)
         self.store_adder_setter(self.exist.pflow)
 
-        # propagate bus/parent status to ue before first connectivity check
-        self.propagate_init_status()
         self.conn.check_connectivity()
 
         if ret is True:
@@ -745,13 +745,8 @@ class System:
         on the selected models through normal status propagation.
         """
         models = self.models if model is None else self._get_models(model)
+        # An earlier link (e.g. during parsing) must not hide a forward reference.
         for mdl in models.values():
-            if self.is_setup:
-                # A mismatch may also be an inherited outage. Let set_status resolve it.
-                for uid in np.flatnonzero(mdl.u.v != mdl.ue.v):
-                    mdl.set_status(mdl.idx.v[uid], mdl.u.v[uid])
-
-            # An earlier link (e.g. during parsing) must not hide a forward reference.
             for param in mdl.params_ext.values():
                 param.parent_model = None
 
@@ -773,15 +768,14 @@ class System:
                      getattr(param.indexer, 'name', None), repr(e))
 
     def _refresh_bound_links(self):
-        """Copy every successfully bound parameter in declaration order."""
+        """Refresh bound parameters in declaration order for per-unit conversion."""
         ret = True
         for owner in self.models.values():
             for param in owner.params_ext.values():
-                parent = param.parent_model
-                if parent is None:
+                if param.parent_model is None:
                     continue
                 try:
-                    param.link_external(parent)
+                    param._refresh_pu()
                 except (IndexError, KeyError) as e:
                     self._report_link_error(owner, param, e)
                     ret = False
@@ -1694,9 +1688,9 @@ class System:
         """
         Set the online status of a device and propagate to dependents.
 
-        Sets ``u.v`` (the device's own status) and recomputes ``ue.v``
-        (effective status) for the device and all downstream dependents
-        recursively via BackRef.
+        Before setup, update only the device's input status (``u``).
+        After setup, also recompute effective status (``ue``) for the
+        device and all downstream dependents recursively via BackRef.
 
         Parameters
         ----------
@@ -1716,12 +1710,12 @@ class System:
             raise KeyError(f"'{model_or_group}' is not a model or group name.")
 
         uid = mdl.idx2uid(idx)
-        old_ue = mdl.ue.v[uid]
-
-        # Set u.v (device's own status)
         mdl.u.v[uid] = value
+        if not self.is_setup:
+            return
 
         # Recompute ue.v for this device
+        old_ue = mdl.ue.v[uid]
         parent_ue = self._get_parent_ue(mdl, uid)
         ue_val = value * parent_ue
         mdl.ue.v[uid] = ue_val

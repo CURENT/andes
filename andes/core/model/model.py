@@ -27,7 +27,7 @@ from andes.core.model.modelcache import ModelCache, cache_field
 from andes.core.model.modelcall import ModelCall
 from andes.core.model.model_evaluator import ModelEvaluator
 from andes.core.model.initplan import InitPass
-from andes.core.param import ExtParam, NumParam
+from andes.core.param import EffectiveStatus, ExtParam
 from andes.core.observable import Observable
 from andes.core.service import (ApplyFunc, BackRef, BaseService, ConstService,
                                 DeviceFinder, ExtService, FlagValue,
@@ -311,7 +311,7 @@ class Model:
         self.non_top_level = list()  # list of non-top-level components
 
         # Equations use ue so a parent outage can disable this device independently of u.
-        self.ue = NumParam(default=1, info='effective online status', tex_name='u_e', export=False)
+        self.ue = EffectiveStatus()
 
         self._replaced = None  # bool array marking devices replaced by dynamic models
         self.evaluator = ModelEvaluator(self)
@@ -987,8 +987,6 @@ class Model:
         Namely, all assignments to value array should be operated in place (e.g., with [:]).
         """
 
-        # Seed effective status once per device array. Status propagation owns it thereafter.
-        self.ue.v = self.u.v.copy()
         for instance in self.num_params.values():
             instance.to_array()
 
