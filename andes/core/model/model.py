@@ -27,7 +27,7 @@ from andes.core.model.modelcache import ModelCache, cache_field
 from andes.core.model.modelcall import ModelCall
 from andes.core.model.model_evaluator import ModelEvaluator
 from andes.core.model.initplan import InitPass
-from andes.core.param import ExtParam
+from andes.core.param import ExtParam, NumParam
 from andes.core.observable import Observable
 from andes.core.service import (ApplyFunc, BackRef, BaseService, ConstService,
                                 DeviceFinder, ExtService, FlagValue,
@@ -310,20 +310,8 @@ class Model:
         self.debug_equations = list()  # variable names for debugging corresponding equation
         self.non_top_level = list()  # list of non-top-level components
 
-        # effective online status: equals ``u`` by default, but may be
-        # overwritten by status propagation (parent offline → child offline).
-        # Models should use ``ue`` instead of ``u`` in equations so that
-        # turning off a parent device automatically disables its children.
-        #
-        # Implemented as an ExtParam(model='__self__') so the value is
-        # retrieved during ``link_ext_param()`` — well before any routine's
-        # ``s_update`` — and is therefore available to all models regardless
-        # of their ``flags.pflow`` / ``flags.tds`` settings.
-        self.ue = ExtParam(model='__self__', src='u',
-                           info='effective online status',
-                           tex_name='u_e',
-                           export=False,
-                           )
+        # Equations use ue so a parent outage can disable this device independently of u.
+        self.ue = NumParam(default=1, info='effective online status', tex_name='u_e', export=False)
 
         self._replaced = None  # bool array marking devices replaced by dynamic models
         self.evaluator = ModelEvaluator(self)
@@ -999,6 +987,8 @@ class Model:
         Namely, all assignments to value array should be operated in place (e.g., with [:]).
         """
 
+        # Seed effective status once per device array. Status propagation owns it thereafter.
+        self.ue.v = self.u.v.copy()
         for instance in self.num_params.values():
             instance.to_array()
 

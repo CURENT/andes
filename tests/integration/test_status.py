@@ -417,6 +417,12 @@ class TestMultiParentLine(unittest.TestCase):
         self.assertEqual(ss.Line.ue.v[line_uid], 0)
         self.assertEqual(ss.Line.u.v[line_uid], 1)
 
+        # Refreshing parameters must preserve the outage inherited from bus1.
+        self.assertTrue(ss.link_ext_param())
+        self.assertEqual(ss.Line.ue.v[line_uid], 0)
+        self.assertTrue(ss.calc_pu_coeff())
+        self.assertEqual(ss.Line.ue.v[line_uid], 0)
+
     def test_line_bus2_offline(self):
         """Line with bus2 offline should have ue=0."""
         ss = self.ss
