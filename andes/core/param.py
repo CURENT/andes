@@ -683,6 +683,11 @@ class ExtParam(NumParam):
     """
     A parameter whose values are retrieved from an external model or group.
 
+    The source parameter owns per-unit conversion. After setup, a link to
+    a numeric parameter copies the source's system-base value (``v``), input
+    value (``vin``), and conversion factor (``pu_coeff``). Declare conversion
+    flags such as ``z=True`` on the source ``NumParam``.
+
     Parameters
     ----------
     model : str
@@ -733,7 +738,8 @@ class ExtParam(NumParam):
 
     def link_external(self, ext_model):
         """
-        Update parameter values provided by external models. This needs to be called before pu conversion.
+        Copy values from the source. Setup first links device ratings and
+        indices, then refreshes links to converted values.
 
         Parameters
         ----------
@@ -744,8 +750,6 @@ class ExtParam(NumParam):
         self.parent_model = ext_model
 
         if hasattr(ext_model, "_idx2model"):
-            # copy properties from models in the group
-
             # TODO: the three `get` calls below is a bit inefficient - same loops for three times
             try:
                 self.v = ext_model.get(src=self.src, idx=self.indexer.v, attr='v',

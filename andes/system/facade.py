@@ -17,7 +17,7 @@ from collections import OrderedDict, defaultdict
 from typing import Dict, Optional, Tuple, Union
 
 import andes.io
-from andes.core import AntiWindup, Model, ConnMan
+from andes.core import AntiWindup, Model, ConnMan, ExtParam
 from andes.core.service import BackRef
 from andes.io.streaming import Streaming
 from andes.shared import NCPUS, jac_names, np, spmatrix
@@ -304,7 +304,9 @@ class System:
         self._check_setpoints()
 
         # === no device addition or removal after this point ===
-        self.calc_pu_coeff()   # calculate parameters in system per units
+        converted = self.calc_pu_coeff()
+        if ret:
+            ret = self._link_ext_params(self.models, converted)
         self.store_existing()  # store models with routine flags
 
         # assign address at the end before adding devices and processing parameters
@@ -740,45 +742,57 @@ class System:
         """
         Retrieve values for ``ExtParam`` for the given models.
         """
-        if model is None:
-            models = self.models
-        else:
-            models = self._get_models(model)
+        models = self.models if model is None else self._get_models(model)
+        return self._link_ext_params(models)
 
+    def _link_ext_params(self, models, converted=None):
+        """Link sources before consumers, optionally following only converted sources."""
+        pending = {p: mdl for mdl in models.values() for p in mdl.params_ext.values()}
         ret = True
-        for model in models.values():
-            # get external parameters with `link_external` and then calculate the pu coeff
-            for instance in model.params_ext.values():
-                ext_name = instance.model
 
-                # '__self__' is a sentinel for self-referencing ExtParam
-                # (e.g. ``ue`` which copies the model's own ``u``)
-                if ext_name == '__self__':
-                    ext_model = model
-                else:
-                    ext_model = self.__dict__[ext_name]
+        def link(param):
+            nonlocal ret
+            owner = pending.pop(param)
+            parent = owner if param.model == '__self__' else self.__dict__[param.model]
+            providers = parent.models.values() if param.model in self.groups else (parent,)
+            sources = [mdl.params.get(param.src) for mdl in providers]
 
-                try:
-                    instance.link_external(ext_model)
-                except (IndexError, KeyError) as e:
-                    logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
-                                 model.class_name, instance.name, instance.model,
-                                 instance.indexer.name if instance.indexer else 'None',
-                                 repr(e))
-                    ret = False
+            # A source or indexer can itself be an ExtParam declared later.
+            for dependency in (*sources, param.indexer):
+                if isinstance(dependency, ExtParam) and dependency in pending:
+                    link(dependency)
+
+            if converted is not None and converted.isdisjoint(sources):
+                return
+
+            try:
+                param.link_external(parent)
+            except (IndexError, KeyError) as e:
+                logger.error('Error: <%s> cannot retrieve <%s> from <%s> using <%s>:\n  %s',
+                             owner.class_name, param.name, param.model,
+                             param.indexer.name if param.indexer else 'None', repr(e))
+                ret = False
+            else:
+                if converted is not None:
+                    converted.add(param)
+
+        for param in list(pending):
+            if param in pending:
+                link(param)
         return ret
 
     def calc_pu_coeff(self):
         """
         Perform per unit value conversion.
 
-        This function calculates the per unit conversion factors, stores input
-        parameters to `vin`, and perform the conversion.
+        Return the set of converted source parameters so setup can refresh
+        their external references after all device bases are known.
         """
         # `Sb`, `Vb` and `Zb` are the system base, bus base values
         # `Sn`, `Vn` and `Zn` are the device bases
 
         Sb = self.config.mva
+        converted = set()
 
         for mdl in self.models.values():
             # default Sn to Sb if not provided. Some controllers might not have Sn or Vn.
@@ -828,11 +842,16 @@ class System:
 
             for prop, coeff in coeffs.items():
                 for p in mdl.find_param(prop).values():
+                    if isinstance(p, ExtParam):
+                        continue
                     p.set_pu_coeff(coeff)
+                    converted.add(p)
 
             # store coeffs and bases back in models.
             mdl.coeffs = coeffs
             mdl.bases = {'Sn': Sn, 'Sb': Sb, 'Vn': Vn, 'Vb': Vb, 'Zn': Zn, 'Zb': Zb}
+
+        return converted
 
     def l_update_var(self, models: OrderedDict, niter=0, err=None):
         """

@@ -1,0 +1,105 @@
+"""Per-unit conversion for parameters linked from another device."""
+
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+import andes
+from andes.core import ExtParam
+from andes.utils.paths import get_case
+
+
+class TestExtParamBase(unittest.TestCase):
+
+    def test_source_base_through_chained_links(self):
+        ss = andes.System(default_config=True, no_output=True)
+        for idx in (1, 2):
+            ss.add('Bus', idx=idx)
+        ss.add('Slack', idx=1, bus=1)
+        ss.add('Line', idx=1, bus1=1, bus2=2, Sn=50.0, x=0.1)
+        ss.add('PQ', idx=1, bus=2)
+
+        # Declare the consumer first to exercise dependency ordering.
+        ss.PQ.nested = ExtParam(model='PQ', src='group_x', indexer=ss.PQ.idx, export=False)
+        ss.PQ.group_x = ExtParam(model='ACLine', src='x', indexer=ss.PQ.idx, export=False)
+        ss.PQ.direct_x = ExtParam(model='Line', src='x', indexer=ss.PQ.idx, export=False)
+        ss.Line.self_x = ExtParam(model='__self__', src='x', export=False)
+
+        self.assertTrue(ss.setup())
+        for param in (ss.Line.x, ss.PQ.direct_x, ss.PQ.group_x, ss.PQ.nested, ss.Line.self_x):
+            with self.subTest(param=param.name):
+                np.testing.assert_allclose(param.vin, [0.1])
+                np.testing.assert_allclose(param.pu_coeff, [2.0])
+                np.testing.assert_allclose(param.v, [0.2])
+
+    def test_group_preserves_device_order_and_ratings(self):
+        ss = andes.System(default_config=True, no_output=True)
+        for idx in (1, 2):
+            ss.add('Bus', idx=idx)
+        ss.add('Slack', idx=1, bus=1)
+        ss.add('Line', idx=1, bus1=1, bus2=2, Sn=50.0, x=0.1)
+        ss.add('Line', idx=2, bus1=1, bus2=2, Sn=200.0, x=0.3)
+        for idx in (2, 1):
+            ss.add('PQ', idx=idx, bus=2)
+        # An indexer only needs to supply values and need not be hashable.
+        indexer = SimpleNamespace(v=ss.PQ.idx.v)
+        ss.PQ.line_x = ExtParam(model='ACLine', src='x', indexer=indexer, export=False)
+
+        self.assertTrue(ss.setup())
+        np.testing.assert_allclose(ss.PQ.line_x.vin, [0.3, 0.1])
+        np.testing.assert_allclose(ss.PQ.line_x.pu_coeff, [0.5, 2.0])
+        np.testing.assert_allclose(ss.PQ.line_x.v, [0.15, 0.2])
+
+    def test_repca1_line_base(self):
+        """Equivalent line data on two ratings give the same monitored current."""
+        currents = []
+        for rating in (100.0, 50.0):
+            ss = andes.load(get_case('ieee14/ieee14_reecb1.json'), setup=False,
+                            default_config=True, no_output=True)
+            controller = ss.REPCA1
+            uid = ss.Line.idx2uid(controller.line.v[0])
+            ss.Line.Sn.v[uid] = rating
+            ss.Line.r.v[uid] = 0.01 * rating / 100
+            ss.Line.x.v[uid] = 0.17615 * rating / 100
+            self.assertTrue(ss.setup())
+            np.testing.assert_allclose(controller.r.v, [0.01])
+            np.testing.assert_allclose(controller.x.v, [0.17615])
+            self.assertTrue(ss.PFlow.run())
+            ss.TDS.init()
+            self.assertTrue(ss.TDS.initialized)
+            self.assertEqual(ss.exit_code, 0)
+            currents.append(controller.Iline.v.copy())
+        np.testing.assert_allclose(currents[0], currents[1])
+
+    def test_coi_weights(self):
+        """Equal inertia constants on unequal machine ratings give unequal weights."""
+        ss = andes.load(get_case('kundur/kundur_coi.json'), setup=False,
+                        default_config=True, no_output=True)
+        ss.GENROU.Sn.v[0] *= 2
+        self.assertTrue(ss.setup())
+        for attr in ('v', 'vin', 'pu_coeff'):
+            expected = ss.SynGen.get('M', ss.COI.SynGenIdx.v, attr=attr)
+            np.testing.assert_allclose(getattr(ss.COI.M, attr), expected)
+        self.assertTrue(ss.PFlow.run())
+        ss.TDS.init()
+        self.assertTrue(ss.TDS.initialized)
+        self.assertEqual(ss.exit_code, 0)
+        np.testing.assert_allclose(ss.COI.Mw.v, [2 / 3, 1 / 3, 0.5, 0.5])
+
+    def test_missing_line(self):
+        ss = andes.load(get_case('ieee14/ieee14_reecb1.json'), setup=False,
+                        default_config=True, no_output=True)
+        ss.REPCA1.line.v[0] = None
+        self.assertTrue(ss.setup())
+        np.testing.assert_equal(ss.REPCA1.r.v, [1.0])
+        np.testing.assert_equal(ss.REPCA1.x.v, [1.0])
+
+    def test_invalid_line_reported_once_per_link(self):
+        ss = andes.load(get_case('ieee14/ieee14_reecb1.json'), setup=False,
+                        default_config=True, no_output=True)
+        ss.REPCA1.line.v[0] = 'missing_line'
+        with self.assertLogs('andes.system.facade', level='ERROR') as log:
+            self.assertFalse(ss.setup())
+        for name in ('r', 'x'):
+            self.assertEqual(sum(f'cannot retrieve <{name}>' in msg for msg in log.output), 1)
