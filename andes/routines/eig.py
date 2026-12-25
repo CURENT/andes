@@ -101,6 +101,9 @@ class EIG(BaseRoutine):
         if len(self.zstate_idx) > 0:
             fx, fy, gx, gy, Tf = self._fold_zstates(fx, fy, gx, gy, Tf)
 
+        # Preserve constraints from both original and folded algebraic variables.
+        fx, fy, gx, gy, Tf = self._eliminate_singleton_columns(fx, fy, gx, gy, Tf)
+
         # Find and eliminate dead algebraic variables (including dead zero-Tf states)
         self.find_dead_algebs(gy, gx)
 
@@ -110,7 +113,7 @@ class EIG(BaseRoutine):
         if len(self.dead_algeb_idx) > 0:
             fx, fy, gx, gy = self._eliminate_algebs(fx, fy, gx, gy)
 
-        # Regularize dead columns (variables absent from all equations)
+        # Regularize any remaining near-zero columns of the algebraic block
         self._regularize_dead_columns(gy)
 
         self.As = self._reduce(fx, fy, gx, gy, Tf, dense=dense)
@@ -207,6 +210,42 @@ class EIG(BaseRoutine):
         self.x_tex_name = self.x_tex_name[nz_idx]
 
         return fx_new, fy_new, gx_new, gy_new, Tf[nz_idx]
+
+    def _eliminate_singleton_columns(self, fx, fy, gx, gy, Tf):
+        """
+        Eliminate algebraic variables that appear in just one differential equation.
+
+        For example, in ``y' = z, 0 = u - y``, the column for z has one
+        constant entry in the generalized eigenvalue problem. Expanding
+        the determinant along that column removes z and the equation for
+        y without changing the finite eigenvalues. Keep the constraint
+        by moving y into the algebraic column vacated by z.
+        """
+        n, m = fy.size
+        # Ignore stored zeros, but even a small nonzero invalidates the expansion.
+        empty = np.ones(m, dtype=bool)
+        empty[np.ravel(gy.J)[np.ravel(gy.V) != 0]] = False
+
+        # Match each state to at most one column whose equation constrains it.
+        moves = {}
+        for j in np.flatnonzero(empty).tolist():
+            col = fy[:, j]
+            rows = [i for i, v in zip(col.I, col.V) if v != 0]
+            if len(rows) == 1 and gx[j, rows[0]] != 0:
+                moves.setdefault(rows[0], j)
+
+        if not moves:
+            return fx, fy, gx, gy, Tf
+
+        keep = [i for i in range(n) if i not in moves]
+        S, S_T = self._selection_matrices(keep, n)
+        # P[i, j] transfers state column i into algebraic column j.
+        P = spmatrix([1.] * len(moves), list(moves), list(moves.values()), (n, m))
+        fx_keep = S * fx
+        self.x_name = self.x_name[keep]
+        self.x_tex_name = self.x_tex_name[keep]
+
+        return fx_keep * S_T, S * fy + fx_keep * P, gx * S_T, gy + gx * P, Tf[keep]
 
     def calc_eig(self, As=None):
         """
@@ -415,15 +454,9 @@ class EIG(BaseRoutine):
         """
         Regularize algebraic variables with near-zero ``gy`` columns.
 
-        A near-zero column means the variable does not appear in any
-        algebraic equation.  Setting its diagonal to 1.0 makes ``gy``
-        non-singular and forces the variable's perturbation to zero
-        in the Schur complement, which is physically correct for an
-        unconstrained variable.
-
-        This handles the complementary case to ``find_dead_algebs``
-        (dead rows).  Typical cause: a zero-Tf state whose
-        self-coupling vanishes (e.g. ``Lag2ndOrd.x`` with ``T1=0``).
+        This is a fallback after ``_eliminate_singleton_columns`` and
+        dead-row elimination. Adding a diagonal entry before handling
+        singleton columns can replace a constraint with a spurious mode.
         """
         col_norms = self._sparse_col_norms(gy)
         dead_cols = np.where(col_norms < self.config.gy_tol)[0]
