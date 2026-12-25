@@ -22,6 +22,7 @@ class SuiteSparseSolver:
         self.b = None
         self.F = None   # symbolic factorization
         self.N = None   # numeric factorization
+        self._ccs = None  # (colptr, rowind, values) that ``self.N`` belongs to
         self.factorize = True
         self.new_A = False  # does not need to handle new A in suitesparse solvers
         self.use_linsolve = False
@@ -34,6 +35,7 @@ class SuiteSparseSolver:
         self.b = None
         self.F = None   # symbolic factorization
         self.N = None   # numeric factorization
+        self._ccs = None  # (colptr, rowind, values) that ``self.N`` belongs to
         self.factorize = True
         self.use_linsolve = False
 
@@ -90,12 +92,25 @@ class SuiteSparseSolver:
         """
         raise NotImplementedError("Method needs to implemented by solver class.")
 
+    def _is_factorized(self, ccs):
+        """
+        Check if ``self.N`` is the numeric factorization of the matrix given in compressed column form.
+
+        Values are compared first because they are the most likely to differ.
+        """
+        if self._ccs is None:
+            return False
+
+        return all(np.array_equal(new, old) for new, old in zip(reversed(ccs), reversed(self._ccs)))
+
     def solve(self, A, b):
         """
         Solve linear system ``Ax = b`` using numeric factorization ``N`` and symbolic factorization ``F``.
         Store the solution in ``b``.
 
         This function caches the symbolic factorization in ``self.F`` and is faster in general.
+        The numeric factorization in ``self.N`` is reused if ``A`` has the same pattern and values as in the
+        last call, which is common in time-domain simulation between Jacobian updates.
         Will attempt ``Solver.linsolve`` if the cached symbolic factorization is invalid.
 
         Parameters
@@ -120,15 +135,23 @@ class SuiteSparseSolver:
         if self.factorize is True:
             self.F = self._symbolic(self.A)
             self.factorize = False
+            self._ccs = None
 
         try:
-            self.N = self._numeric(self.A, self.F)
+            # `CCS` returns copies, so that in-place changes to `A` are detected
+            ccs = self.A.CCS
+            if not self._is_factorized(ccs):
+                self._ccs = None  # in case `_numeric` raises
+                self.N = self._numeric(self.A, self.F)
+                self._ccs = ccs
+
             self._solve(self.A, self.F, self.N, self.b)
 
             return np.ravel(self.b)
         except ValueError:
             logger.debug('Unexpected symbolic factorization.')
             self.F = self._symbolic(self.A)
+            self._ccs = None
             self.solve(self.A, self.b)
 
             return np.ravel(self.b)
