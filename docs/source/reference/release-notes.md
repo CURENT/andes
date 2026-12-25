@@ -12,6 +12,8 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Fix writing xlsx files with `Alter` devices of method `=`. The value was
+  written as a formula and read back as 0, so the converted case did not load.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``
