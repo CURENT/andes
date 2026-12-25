@@ -5,6 +5,7 @@ import numpy as np
 from andes.core.block import HVGate, LVGate, LagAntiWindup
 from andes.core.common import DummyValue
 from andes.core.var import Algeb
+from andes.core.block import PIDAWHardLimit, PIDController
 
 
 class TestGates(unittest.TestCase):
@@ -54,3 +55,16 @@ class TestLagAntiWindup(unittest.TestCase):
         self.assertIs(block.lim.upper, upper)
         self.assertIs(block.lim.param_list[0], lower)
         self.assertIs(block.lim.param_list[1], upper)
+
+
+class TestPIDWashout(unittest.TestCase):
+
+    def test_derivative_time_constant_is_td(self):
+        kd, Td = DummyValue(2), DummyValue(0.1)
+        blocks = (PIDController(u=Algeb(), kp=1, ki=1, kd=kd, Td=Td, name='PID'),
+                  PIDAWHardLimit(u=Algeb(), kp=1, ki=1, kd=kd, Td=Td, aw_lower=-1, aw_upper=1,
+                                 lower=-1, upper=1, name='PID'))
+
+        for block in blocks:
+            self.assertIs(block.WO.K, kd)
+            self.assertIs(block.WO.T, Td)
