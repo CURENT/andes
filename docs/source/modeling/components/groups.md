@@ -54,7 +54,7 @@ the same group can carry out similar functions. This enables:
 Groups are defined in `andes/models/group.py`:
 
 ```python
-from andes.core.model import GroupBase
+from andes.models.group import GroupBase
 
 class Exciter(GroupBase):
     """Exciter group base class."""
