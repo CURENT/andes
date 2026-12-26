@@ -353,6 +353,8 @@ class System:
         if self.TDS.initialized is True and not force:
             logger.error('Reset failed because TDS is initialized. \nPlease reload the test case to start over.')
             return
+        if self.TDS.initialized:
+            self.TDS.reset()
         self.dae.reset()
         self.call_models('a_reset', models=self.models)
         self.e_clear(models=self.models)

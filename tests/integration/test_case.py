@@ -99,6 +99,28 @@ class Test5Bus(unittest.TestCase):
         np.testing.assert_allclose(self.ss.Bus.v.v, v)
         np.testing.assert_allclose(self.ss.Bus.a.v, a)
 
+    def test_tds_after_reset(self):
+        """
+        TDS after reset gives the same trajectory as a fresh system.
+        """
+        def simulate(ss):
+            ss.PFlow.run()
+            ss.TDS.config.tf = 0.5
+            ss.TDS.config.no_tqdm = 1
+            ss.TDS.run(no_summary=True)
+            ss.dae.ts.unpack()
+            return ss.dae.ts.t, ss.dae.ts.xy
+
+        fresh = andes.load(self.ss.files.case, default_config=True, no_output=True)
+        t, xy = simulate(fresh)
+
+        self.ss.PFlow.run()
+        self.ss.reset()
+        t_reset, xy_reset = simulate(self.ss)
+
+        np.testing.assert_allclose(t_reset, t)
+        np.testing.assert_allclose(xy_reset, xy)
+
     def test_alter_param(self):
         """
         Test altering parameter for power flow.
