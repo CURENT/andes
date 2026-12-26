@@ -56,6 +56,7 @@ class PFlow(BaseRoutine):
         self.converged = False
         self.inc = None
         self.A = None
+        self._jac_version = None
         self.niter = 0
         self.mis = [1]
         self.models = OrderedDict()
@@ -80,6 +81,7 @@ class PFlow(BaseRoutine):
 
         self.res = matrix(0, (system.dae.n + system.dae.m, 1), 'd')
         self.A = None
+        self._jac_version = None
 
         self.niter = 0
         self.mis = [1]
@@ -107,6 +109,22 @@ class PFlow(BaseRoutine):
 
         return system.dae.xy
 
+    def _solve_newton(self):
+        """Keep the assembled matrix for as long as dishonest Newton holds its Jacobian."""
+        dae = self.system.dae
+        if self.config.method != 'dishonest' or self.niter < self.config.n_factorize:
+            self.system.j_update(self.models)
+        if self._jac_version != dae.jac_version:
+            self.A = sparse([[dae.fx, dae.gx], [dae.fy, dae.gy]])
+            self._jac_version = dae.jac_version
+
+        self.res[:dae.n] = -dae.f[:]
+        self.res[dae.n:] = -dae.g[:]
+        if self.config.linsolve:
+            self.inc = self.solver.linsolve(self.A, self.res)
+        else:
+            self.inc = self.solver.solve(self.A, self.res, reuse=True)
+
     def nr_step(self):
         """
         Solve a single iteration step using the Newton-Raphson method.
@@ -122,22 +140,7 @@ class PFlow(BaseRoutine):
         # ---------- Build numerical DAE----------
         self.fg_update()
 
-        # ---------- update the Jacobian on conditions ----------
-        if self.config.method != 'dishonest' or (self.niter < self.config.n_factorize):
-            system.j_update(self.models)
-            self.solver.worker.new_A = True
-
-        # ---------- prepare and solve linear equations ----------
-        self.res[:system.dae.n] = -system.dae.f[:]
-        self.res[system.dae.n:] = -system.dae.g[:]
-
-        self.A = sparse([[system.dae.fx, system.dae.gx],
-                         [system.dae.fy, system.dae.gy]])
-
-        if not self.config.linsolve:
-            self.inc = self.solver.solve(self.A, self.res)
-        else:
-            self.inc = self.solver.linsolve(self.A, self.res)
+        self._solve_newton()
 
         system.dae.x += np.ravel(self.inc[:system.dae.n])
         system.dae.y += np.ravel(self.inc[system.dae.n:])
@@ -214,22 +217,7 @@ class PFlow(BaseRoutine):
                 logger.error('Mismatch increased too fast. Convergence is not likely.')
                 break
 
-            # --- Jacobian update ---
-            if self.config.method != 'dishonest' or self.niter < self.config.n_factorize:
-                system.j_update(self.models)
-                self.solver.worker.new_A = True
-
-            # --- solve linear system ---
-            self.res[:system.dae.n] = -system.dae.f[:]
-            self.res[system.dae.n:] = -system.dae.g[:]
-
-            self.A = sparse([[system.dae.fx, system.dae.gx],
-                             [system.dae.fy, system.dae.gy]])
-
-            if not self.config.linsolve:
-                self.inc = self.solver.solve(self.A, self.res)
-            else:
-                self.inc = self.solver.linsolve(self.A, self.res)
+            self._solve_newton()
 
             inc_x = np.ravel(self.inc[:system.dae.n])
             inc_y = np.ravel(self.inc[system.dae.n:])

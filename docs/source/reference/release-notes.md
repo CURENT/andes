@@ -12,6 +12,10 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- TDS and dishonest Newton power flow now reuse the assembled matrix and its
+  numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
+  can opt in with `reuse=True` if they replace the matrix object whenever
+  its entries change. SciPy now refactors mutable inputs by default.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``
