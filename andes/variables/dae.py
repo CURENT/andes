@@ -474,7 +474,8 @@ class DAE:
         Reset array sizes to zero and clear all arrays.
         """
 
-        self.set_t(0.0)
+        # negative time selects the power flow equations, as in ``__init__``
+        self.set_t(-1.0)
         self.m = 0
         self.n = 0
         self.o = 0
