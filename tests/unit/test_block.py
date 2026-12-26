@@ -2,7 +2,8 @@ import unittest
 
 import numpy as np
 
-from andes.core.block import HVGate, LVGate, LagAntiWindup
+from andes.core.block import (HVGate, LVGate, LagAWFreeze, LagAntiWindup, LagFreeze,
+                              LagRate)
 from andes.core.common import DummyValue
 from andes.core.var import Algeb
 
@@ -37,6 +38,31 @@ class TestGates(unittest.TestCase):
         self.lv.lt.check_var()
         np.testing.assert_almost_equal(self.lv.lt.z1, np.array([0, 0, 0, 1, 1]))
         np.testing.assert_almost_equal(self.lv.lt.z0, np.array([1, 1, 1, 0, 0]))
+
+
+class TestLagConstant(unittest.TestCase):
+
+    def setUp(self):
+        self.u, self.freeze = Algeb(), Algeb()
+        self.u.name, self.freeze.name = 'u', 'z'
+
+    def check_steady_state(self, block):
+        block.define()
+        values = dict(u=2.0, z=0.0, L_y=1.5)  # steady state: y = K u / D
+        self.assertEqual(eval(block.y.v_str, {}, values), 1.5)
+        self.assertEqual(eval(block.y.e_str, {}, values), 0.0)
+
+    def test_lag_freeze(self):
+        self.check_steady_state(LagFreeze(
+            u=self.u, T=1, K=3, D=4, freeze=self.freeze, name='L'))
+
+    def test_lag_aw_freeze(self):
+        self.check_steady_state(LagAWFreeze(
+            u=self.u, T=1, K=3, D=4, freeze=self.freeze, lower=-9, upper=9, name='L'))
+
+    def test_lag_rate(self):
+        self.check_steady_state(LagRate(
+            u=self.u, T=1, K=3, D=4, rate_lower=-9, rate_upper=9, name='L'))
 
 
 class TestLagAntiWindup(unittest.TestCase):
