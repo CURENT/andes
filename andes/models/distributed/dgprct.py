@@ -382,7 +382,7 @@ class fProtect:
                                            no_warn=True,
                                            )
 
-        self.IAWfu2 = IntegratorAntiWindup(u='Lfl2_zi * (1 - res) - Tfu2 / Tres * res',
+        self.IAWfu2 = IntegratorAntiWindup(u='Lfu2_zi * (1 - res) - Tfu2 / Tres * res',
                                            T=1, K=1, y0='0',
                                            lower=self.zero, upper=self.Tfu2,
                                            info='condition check for (fu2, fu3)',
@@ -444,10 +444,10 @@ class VProtect:
                                            no_warn=True,
                                            )
 
-        self.IAWVl3 = IntegratorAntiWindup(u='LVl2_zi * (1 - res) - Tvl3 / Tres * res',
+        self.IAWVl3 = IntegratorAntiWindup(u='LVl3_zi * (1 - res) - Tvl3 / Tres * res',
                                            T=1, K=1, y0='0',
-                                           lower=self.zero, upper=self.Tvl2,
-                                           info='condition check for (Vl3, Vl2)',
+                                           lower=self.zero, upper=self.Tvl3,
+                                           info='condition check for (Vl4, Vl3)',
                                            no_warn=True,
                                            )
 
