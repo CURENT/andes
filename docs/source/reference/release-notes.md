@@ -12,6 +12,9 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Fix the power flow after ``System.reset()``. The simulation time was set to
+  zero, so `PQ` loads used the time-domain model (constant impedance by
+  default) and the solution differed from the first run.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``

@@ -85,6 +85,20 @@ class Test5Bus(unittest.TestCase):
             self.assertIs(line.get_inputs()['ue'], line.ue.v)
             self.ss.PFlow.run()
 
+    def test_pflow_after_reset(self):
+        """
+        Power flow after reset gives the same solution as before.
+        """
+        self.ss.PFlow.run()
+        v = self.ss.Bus.v.v.copy()
+        a = self.ss.Bus.a.v.copy()
+
+        self.ss.reset()
+        self.ss.PFlow.run()
+
+        np.testing.assert_allclose(self.ss.Bus.v.v, v)
+        np.testing.assert_allclose(self.ss.Bus.a.v, a)
+
     def test_alter_param(self):
         """
         Test altering parameter for power flow.
