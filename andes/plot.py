@@ -1077,7 +1077,8 @@ class TDSData:
 
         return fig, axes
 
-    def panoview(self, mdl, vars, *, ncols=3, idx=None, a=None, figsize=None, **kwargs):
+    def panoview(self, mdl, vars, *, ncols=3, idx=None, a=None, figsize=None, show=False,
+                 **kwargs):
         """
         Panoramic view of variables of a given model instance.
 
@@ -1100,6 +1101,8 @@ class TDSData:
             A list of device 0-based positions for showing
         figsize : tuple
             Figure size for plotting
+        show : bool
+            True to call ``plt.show()`` after all panels are drawn
 
         Examples
         --------
@@ -1176,6 +1179,9 @@ class TDSData:
                       title=f'${item.tex_name}$',
                       xlabel='',
                       fig=fig, ax=axes[row_no, col_no], show=False, **kwargs)
+
+        if show:
+            plt.show()
 
         return fig, axes
 
