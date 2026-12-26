@@ -14,12 +14,9 @@ class SciPySolver:
     """
 
     def __init__(self):
-        self.factorize = True
+        self.clear()
 
-        # when `new_A` is True, rebuild and factorize A
-        self.new_A = True
-
-    def solve(self, A, b):
+    def solve(self, A, b, *, reuse=False):
         """
         Solve linear systems.
 
@@ -45,7 +42,10 @@ class SciPySolver:
         return self.solve(A, b)
 
     def clear(self):
-        pass
+        self.A = None
+        self.lu = None
+        self.factorize = True
+        self.new_A = True
 
 
 class SpSolve(SciPySolver):
@@ -53,12 +53,12 @@ class SpSolve(SciPySolver):
     scipy.sparse.linalg.spsolve Solver.
     """
 
-    def solve(self, A, b):
+    def solve(self, A, b, *, reuse=False):
 
-        if self.factorize or self.new_A:
-            A_csc = spmatrix_to_csc(A)
-            self.lu = splu(A_csc)
-
+        if self.factorize or self.new_A or not reuse or self.A is not A:
+            self.clear()
+            self.lu = splu(spmatrix_to_csc(A))
+            self.A = A if reuse else None
             self.factorize = False
             self.new_A = False
 
