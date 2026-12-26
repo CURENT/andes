@@ -12,6 +12,7 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Accept ``show`` in ``TDS.plt.panoview``. Passing it raised a ``TypeError``.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``

@@ -1,6 +1,8 @@
 import os
 import unittest
+from unittest.mock import patch
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import andes
@@ -324,6 +326,23 @@ class TestPlot(unittest.TestCase):
         )
 
         self.assertEqual(ss.exit_code, 0, "Exit code is not 0.")
+
+    def test_tds_panoview_show(self):
+        ss = andes.run(
+            get_case('kundur/kundur_full.json'),
+            routine='tds',
+            tf=0.1,
+            no_output=True,
+            default_config=True,
+        )
+        ss.TDS.load_plotter()
+
+        for show in (False, True):
+            with patch('matplotlib.pyplot.show') as mock_show:
+                fig, _ = ss.TDS.plt.panoview(ss.GENROU, ['omega'], show=show)
+            plt.close(fig)
+
+            self.assertEqual(mock_show.call_count, int(show))
 
 
 class TestCOI(unittest.TestCase):
