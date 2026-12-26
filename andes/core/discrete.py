@@ -632,8 +632,8 @@ class SortedLimiter(Limiter):
             lower_vio = self.u.v - self.lower.v
             upper_vio = self.upper.v - self.u.v
         else:
-            lower_vio = np.abs((self.u.v - self.lower.v) / self.lower_denom)
-            upper_vio = np.abs((self.upper.v - self.u.v) / self.upper_denom)
+            lower_vio = (self.u.v - self.lower.v) / np.abs(self.lower_denom)
+            upper_vio = (self.upper.v - self.u.v) / np.abs(self.upper_denom)
 
         # count the number of inputs flagged
         if self.auto:

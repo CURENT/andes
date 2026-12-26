@@ -87,6 +87,24 @@ class TestDiscrete(unittest.TestCase):
         self.assertSequenceEqual(rcmp_noselect.zu.tolist(),
                                  cmp.zu.tolist())
 
+    def test_sorted_limiter_relative_violation(self):
+        """
+        The largest relative violation ranks first. Inputs inside the limits
+        rank last, however close they are to a limit.
+        """
+        u, lower, upper = Algeb(), NumParam(), NumParam()
+        u.v = np.array([0.99, 1.2, 3.0, -0.99, -2.4, -3.0])
+        lower.v = np.array([-1.0, -1.0, -2.0, -1.0, -2.0, -2.0])
+        upper.v = np.array([1.0, 1.0, 2.0, 1.0, 2.0, 2.0])
+
+        lim = SortedLimiter(u, lower, upper, n_select=1, abs_violation=False)
+        lim.list2array(len(u.v))
+        lim.check_var()
+
+        # over: 20% at 1, 50% at 2; under: 20% at 4, 50% at 5
+        self.assertSequenceEqual(lim.zu.tolist(), [0., 0., 1., 0., 0., 0.])
+        self.assertSequenceEqual(lim.zl.tolist(), [0., 0., 0., 0., 0., 1.])
+
     def test_switcher(self):
         p = NumParam()
         p.v = np.array([0, 1, 2, 2, 1, 3, 1])
