@@ -657,8 +657,10 @@ class Model:
                 # convert scalar uid to list for iteration
                 uid_list = uid if isinstance(uid, list) else [uid]
                 uid_int = state.a.tolist()
+                tds = self.system.TDS
+                tds.Ac = None  # the mass matrix changes in place
                 for ii in uid_list:
-                    self.system.TDS.Teye[uid_int[ii], uid_int[ii]] = instance.v[ii]
+                    tds.Teye[uid_int[ii], uid_int[ii]] = instance.v[ii]
 
     def set_status(self, idx, value):
         """

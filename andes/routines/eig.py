@@ -111,7 +111,7 @@ class EIG(BaseRoutine):
             fx, fy, gx, gy = self._eliminate_algebs(fx, fy, gx, gy)
 
         # Regularize dead columns (variables absent from all equations)
-        self._regularize_dead_columns(gy)
+        gy = self._regularize_dead_columns(gy)
 
         self.As = self._reduce(fx, fy, gx, gy, Tf, dense=dense)
 
@@ -429,11 +429,14 @@ class EIG(BaseRoutine):
         dead_cols = np.where(col_norms < self.config.gy_tol)[0]
 
         if len(dead_cols) > 0:
+            # gy may still be the DAE block used by the Newton matrix cache.
+            gy = gy[:, :]
             for j in dead_cols:
                 gy[int(j), int(j)] = 1.0
             logger.debug(
                 "%d algebraic variables with near-zero gy columns "
                 "regularized (diagonal set to 1).", len(dead_cols))
+        return gy
 
     def _extract_state_constraints(self, gx):
         """

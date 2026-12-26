@@ -5,7 +5,6 @@ import logging
 import numpy as np
 
 from andes.routines.adaptive import accept_reject, candidate_h, check_adaptive_bust, weighted_rms_error
-from andes.shared import sparse, matrix
 
 logger = logging.getLogger(__name__)
 
@@ -252,34 +251,10 @@ class QNDF:
                 system.j_update(models=system.exist.pflow_tds, info=reason)
                 tds.solver.worker.factorize = True
 
-            if tds.config.g_scale > 0:
-                gxs = tds.config.g_scale * h * dae.gx
-                gys = tds.config.g_scale * h * dae.gy
-            else:
-                gxs = dae.gx
-                gys = dae.gy
-
-            tds.Ac = sparse([
-                [tds.Teye - h * beta0 * dae.fx, gxs],
-                [-h * beta0 * dae.fy, gys]
-            ], 'd')
-
             tds.qg[:n] = (dae.Tf * (dae.x[:n] - cache.x_pred + beta0 * cache.phi)
                           - h * beta0 * dae.f)
 
-            for item in system.antiwindups:
-                for key, _, eqval in item.x_set:
-                    np.put(tds.qg, key, eqval)
-
-            if tds.config.g_scale > 0:
-                tds.qg[n:] = tds.config.g_scale * h * dae.g
-            else:
-                tds.qg[n:] = dae.g
-
-            if not tds.config.linsolve:
-                inc = tds.solver.solve(tds.Ac, matrix(tds.qg))
-            else:
-                inc = tds.solver.linsolve(tds.Ac, matrix(tds.qg))
+            inc = tds._solve_newton(beta0)
 
             if np.isnan(inc).any():
                 logger.debug("QNDF: NaN in linear solve at t=%.6f, h=%.4g — treating as Newton failure",

@@ -339,6 +339,7 @@ class DAE:
         # `self.Tf` is the time-constant array for differential equations
         self.Tf = np.array([])
 
+        self.jac_version = 0  # advances whenever Jacobian blocks are replaced
         self.fx, self.fy = None, None
         self.gx, self.gy = None, None
         self.rx, self.tx = None, None
@@ -463,6 +464,7 @@ class DAE:
         elif isinstance(names, str):
             names = [names]
 
+        self.jac_version += 1
         for name in names:
             self.__dict__[name] = spmatrix(self.tpl[name].V,
                                            self.tpl[name].I,
