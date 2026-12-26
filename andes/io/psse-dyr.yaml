@@ -298,22 +298,22 @@ ESAC1A:
         - TR
         - TB
         - TC
-        - VAMAX
-        - VAMIN
         - KA
         - TA
-        - VRMAX
-        - VRMIN
+        - VAMAX
+        - VAMIN
         - TE
+        - KF
+        - TF
+        - KC
+        - KD
+        - KE
         - E1
         - SE1
         - E2
         - SE2
-        - KC
-        - KD
-        - KE
-        - KF
-        - TF
+        - VRMAX
+        - VRMIN
     destination: ESAC1A
     find:
         syn:
