@@ -13,7 +13,7 @@ from andes.routines.base import BaseRoutine
 from andes.routines.daeint import Trapezoid, method_map
 from andes.routines.qndf import QNDFCache
 from andes.routines.criteria import deltadelta
-from andes.shared import get_tqdm, matrix, np, pd, spdiag, tqdm_nb
+from andes.shared import get_tqdm, matrix, np, pd, sparse, spdiag, tqdm_nb
 from andes.utils.misc import elapsed, is_interactive, is_notebook
 from andes.utils.tab import Tab
 
@@ -191,6 +191,7 @@ class TDS(BaseRoutine):
         self.xs = None
         self.ys = None
         self.Ac = None
+        self._ac_key = None
         self.inc = None
         self.qndf_cache = None
 
@@ -584,6 +585,37 @@ class TDS(BaseRoutine):
             self.load_plotter()
 
         return succeed
+
+    def _get_ac(self, alpha, gamma):
+        """Return the Newton matrix for the current Jacobian and integration coefficients.
+
+        Keep each assembled matrix immutable so the solver can reuse its numeric
+        factors by identity. Changes to the mass matrix invalidate Ac directly.
+        """
+        dae = self.system.dae
+        key = (dae.jac_version, alpha, gamma)
+        if self.Ac is None or self._ac_key != key:
+            gx = dae.gx if gamma == 1 else gamma * dae.gx
+            gy = dae.gy if gamma == 1 else gamma * dae.gy
+            self.Ac = sparse([[self.Teye - alpha * dae.fx, gx],
+                              [-alpha * dae.fy, gy]], 'd')
+            self._ac_key = key
+        return self.Ac
+
+    def _solve_newton(self, beta):
+        """Complete the residual and solve for corrections using the current substep."""
+        dae = self.system.dae
+        gamma = self.config.g_scale * self.h if self.config.g_scale > 0 else 1
+        Ac = self._get_ac(self.h * beta, gamma)
+
+        for item in self.system.antiwindups:
+            for key, _, eqval in item.x_set:
+                np.put(self.qg, key, eqval)
+        self.qg[dae.n:] = dae.g if gamma == 1 else gamma * dae.g
+
+        if self.config.linsolve:
+            return self.solver.linsolve(Ac, matrix(self.qg))
+        return self.solver.solve(Ac, matrix(self.qg), reuse=True)
 
     def itm_step(self):
         """
@@ -1102,6 +1134,10 @@ class TDS(BaseRoutine):
         (``Teye``, ``qg``, sparse patterns, addresses).
         Called by both :meth:`reset` and :meth:`reinit`.
         """
+        self.Ac = None
+        self._ac_key = None
+        self.solver.clear()
+
         # step-size control
         self.deltat = 0
         self.deltatmin = 0

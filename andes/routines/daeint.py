@@ -6,7 +6,6 @@ import logging
 import numpy as np
 
 from andes.routines.adaptive import accept_reject, check_adaptive_bust, weighted_rms_error
-from andes.shared import sparse, matrix
 from andes.routines.qndf import QNDF
 
 
@@ -67,10 +66,6 @@ class ImplicitIter:
                     tds.deltat = 0
                     tds.err_msg = "Time step reduced to zero. Convergence not likely."
                     tds.busted = True
-
-    @staticmethod
-    def calc_jac(tds, gxs, gys):
-        pass
 
     @staticmethod
     def calc_q(x, f, Tf, h, x0, f0):
@@ -179,39 +174,8 @@ class ImplicitIter:
                 # set flag in `solver.worker.factorize`, not `solver.factorize`.
                 tds.solver.worker.factorize = True
 
-            # `Tf` should remain constant throughout the simulation, even if the corresponding diff. var.
-            # is pegged by the anti-windup limiters.
-
-            # solve implicit trapezoidal method (ITM) integration
-            if tds.config.g_scale > 0:
-                gxs = tds.config.g_scale * tds.h * dae.gx
-                gys = tds.config.g_scale * tds.h * dae.gy
-            else:
-                gxs = dae.gx
-                gys = dae.gy
-
-            # calculate complete Jacobian matrix ``Ac```
-            tds.Ac = tds.method.calc_jac(tds, gxs, gys)
-
-            # equation `tds.qg[:dae.n] = 0` is the implicit form of differential equations using ITM
             tds.qg[:dae.n] = tds.method.calc_q(dae.x, dae.f, dae.Tf, tds.h, tds.x0, tds.f0)
-
-            # reset the corresponding q elements for pegged anti-windup limiter
-            for item in system.antiwindups:
-                for key, _, eqval in item.x_set:
-                    np.put(tds.qg, key, eqval)
-
-            # set or scale the algebraic residuals
-            if tds.config.g_scale > 0:
-                tds.qg[dae.n:] = tds.config.g_scale * tds.h * dae.g
-            else:
-                tds.qg[dae.n:] = dae.g
-
-            # calculate variable corrections
-            if not tds.config.linsolve:
-                inc = tds.solver.solve(tds.Ac, matrix(tds.qg))
-            else:
-                inc = tds.solver.linsolve(tds.Ac, matrix(tds.qg))
+            inc = tds._solve_newton(tds.method.beta)
 
             # check for np.nan first
             if np.isnan(inc).any():
@@ -349,16 +313,7 @@ class BackEuler(ImplicitIter):
     """
     Backward Euler's integration method.
     """
-    @staticmethod
-    def calc_jac(tds, gxs, gys):
-        """
-        Build full Jacobian matrix ``Ac`` for Trapezoid method.
-        """
-
-        dae = tds.system.dae
-
-        return sparse([[tds.Teye - tds.h * dae.fx, gxs],
-                       [-tds.h * dae.fy, gys]], 'd')
+    beta = 1.0
 
     @staticmethod
     def calc_q(x, f, Tf, h, x0, f0):
@@ -379,16 +334,7 @@ class Trapezoid(ImplicitIter):
     Trapezoidal methods.
     """
 
-    @staticmethod
-    def calc_jac(tds, gxs, gys):
-        """
-        Build full Jacobian matrix ``Ac`` for Trapezoid method.
-        """
-
-        dae = tds.system.dae
-
-        return sparse([[tds.Teye - tds.h * 0.5 * dae.fx, gxs],
-                       [-tds.h * 0.5 * dae.fy, gys]], 'd')
+    beta = 0.5
 
     @staticmethod
     def calc_q(x, f, Tf, h, x0, f0):

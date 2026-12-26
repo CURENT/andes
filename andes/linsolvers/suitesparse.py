@@ -18,23 +18,15 @@ class SuiteSparseSolver:
     """
 
     def __init__(self):
-        self.A = None
-        self.b = None
-        self.F = None   # symbolic factorization
-        self.N = None   # numeric factorization
-        self.factorize = True
-        self.new_A = False  # does not need to handle new A in suitesparse solvers
-        self.use_linsolve = False
+        self.clear()
 
     def clear(self):
-        """
-        Remove all cached PyCapsule of C objects
-        """
+        """Release the matrix and native factorization objects."""
         self.A = None
-        self.b = None
         self.F = None   # symbolic factorization
         self.N = None   # numeric factorization
         self.factorize = True
+        self.new_A = False
         self.use_linsolve = False
 
     def _symbolic(self, A):
@@ -90,64 +82,40 @@ class SuiteSparseSolver:
         """
         raise NotImplementedError("Method needs to implemented by solver class.")
 
-    def solve(self, A, b):
+    def solve(self, A, b, *, reuse=False):
         """
-        Solve linear system ``Ax = b`` using numeric factorization ``N`` and symbolic factorization ``F``.
-        Store the solution in ``b``.
+        Solve ``Ax = b`` in place and return the solution as a 1-D array.
 
-        This function caches the symbolic factorization in ``self.F`` and is faster in general.
-        Will attempt ``Solver.linsolve`` if the cached symbolic factorization is invalid.
-
-        Parameters
-        ----------
-        A
-            Sparse matrix for the equation set coefficients.
-        F
-            The symbolic factorization of A or a matrix with the same non-zero shape as ``A``.
-        N
-            Numeric factorization of A.
-        b
-            RHS of the equation.
-
-        Returns
-        -------
-        numpy.ndarray
-            The solution in a 1-D ndarray
+        Cache symbolic analysis until ``factorize`` is set. With ``reuse=True``,
+        also reuse numeric factors while the caller supplies the same immutable
+        matrix object. Mutable callers get a fresh numeric factorization.
         """
-        self.A = A
-        self.b = b
-
-        if self.factorize is True:
-            self.F = self._symbolic(self.A)
+        if self.factorize:
+            self.A = self.N = None
+            self.F = self._symbolic(A)
             self.factorize = False
 
         try:
-            self.N = self._numeric(self.A, self.F)
-            self._solve(self.A, self.F, self.N, self.b)
+            if not reuse or A is not self.A:
+                self.A = self.N = None
+                try:
+                    self.N = self._numeric(A, self.F)
+                except ValueError:
+                    logger.debug('Unexpected symbolic factorization.')
+                    self.F = self._symbolic(A)
+                    self.N = self._numeric(A, self.F)
+                if reuse:
+                    self.A = A
 
-            return np.ravel(self.b)
-        except ValueError:
-            logger.debug('Unexpected symbolic factorization.')
-            self.F = self._symbolic(self.A)
-            self.solve(self.A, self.b)
-
-            return np.ravel(self.b)
+            self._solve(A, self.F, self.N, b)
+            return np.ravel(b)
         except ArithmeticError:
+            self.A = self.N = None
             logger.error('Jacobian matrix is singular.')
-            # diag = self.A[0:self.A.size[0] ** 2:self.A.size[0]+1]
-            # idx = (np.argwhere(np.array(matrix(diag)).ravel() == 0.0)).ravel()
-            # logger.error('The xy indices of associated variables:')
-            # logger.error(' '.join([str(item) for item in idx]))
-
-            # works around a KVXOPT bug
-            suspect_diag = []
-            for i in range(self.A.size[0]):
-                if self.A[i, i] == 0.0:
-                    suspect_diag.append(i)
-
-            logger.error('Suspect diagonal elements: {}'.format(suspect_diag))
-
-            return np.ravel(matrix(np.nan, self.b.size, 'd'))
+            # Inspect the diagonal elementwise to work around a KVXOPT bug.
+            suspect_diag = [i for i in range(A.size[0]) if A[i, i] == 0.0]
+            logger.error('Suspect diagonal elements: %s', suspect_diag)
+            return np.ravel(matrix(np.nan, b.size, 'd'))
 
     def linsolve(self, A, b):
         """

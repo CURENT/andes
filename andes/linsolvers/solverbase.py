@@ -29,7 +29,7 @@ class Solver:
 
         self.worker = self.__dict__[self.sparselib]
 
-    def solve(self, A, b):
+    def solve(self, A, b, *, reuse=False):
         """
         Solve linear equations and cache factorizations if possible.
 
@@ -39,13 +39,16 @@ class Solver:
             Sparse N-by-N matrix
         b : kvxopt.matrix or numpy.ndarray
             Dense N-by-1 matrix
+        reuse : bool
+            Allow reuse of numeric factors for the same matrix object. The
+            caller must replace the matrix whenever its entries change.
 
         Returns
         -------
         numpy.ndarray
             Dense N-by-1 array
         """
-        return self.worker.solve(A, b)
+        return self.worker.solve(A, b, reuse=reuse)
 
     def linsolve(self, A, b):
         """
