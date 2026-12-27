@@ -95,7 +95,7 @@ ss.TDS.config.tf = 5
 ss.TDS.run()
 
 # Check simulation completed
-assert ss.TDS.exit_code == 0
+assert ss.exit_code == 0
 
 # Check reasonable response
 omega_df = ss.TDS.get_timeseries(ss.GENROU.omega)
@@ -160,7 +160,7 @@ class TestMyModel:
         ss.TDS.config.tf = 5
         ss.TDS.run()
 
-        assert ss.TDS.exit_code == 0
+        assert ss.exit_code == 0
 ```
 
 Run tests:
@@ -228,8 +228,7 @@ print(f"Pv initial: {ss.TGOVSimple.Pv.v}")
 
 ```python
 # After equation update
-ss.f_update()
-ss.g_update()
+ss.TDS.fg_update(ss.exist.pflow_tds)
 
 print(f"Max f residual: {abs(ss.dae.f).max()}")
 print(f"Max g residual: {abs(ss.dae.g).max()}")
@@ -239,10 +238,11 @@ print(f"Max g residual: {abs(ss.dae.g).max()}")
 
 ```python
 # Check Jacobian structure
-ss.j_update()
+ss.j_update(ss.exist.pflow_tds)
 
 import matplotlib.pyplot as plt
-plt.spy(ss.dae.gy)
+from andes.linsolvers.scipy import spmatrix_to_csc
+plt.spy(spmatrix_to_csc(ss.dae.gy))
 plt.title('Jacobian gy sparsity')
 plt.savefig('jacobian.png')
 ```

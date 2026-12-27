@@ -231,7 +231,7 @@ self.VL = Limiter(...)
 
 ```python
 self.v_low = LessThan(u=self.v, bound=0.9)
-self.P = Algeb(e_str='P0 * (1 - v_low_z) - P')
+self.P = Algeb(e_str='P0 * (1 - v_low_z1) - P')
 ```
 
 ### Governor with Anti-Windup
