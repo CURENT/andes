@@ -27,6 +27,23 @@ class TestSMIB(unittest.TestCase):
         np.testing.assert_array_almost_equal(
             ss.Bus.a.v, [3.04692663e-01, 1.43878247e-22, 1.77930079e-01])
 
+    def test_power_flow_pool_returns_solved_systems(self):
+        cases = [get_case("smib/SMIB.json"), get_case("5bus/pjm5bus.json")]
+        opts = dict(default_config=True, no_output=True)
+        serial_voltage = {}
+        for case in cases:
+            ss = andes.run(case, **opts)
+            self.assertTrue(ss.PFlow.converged)
+            serial_voltage[case] = ss.Bus.v.v.copy()
+
+        systems = andes.run(cases, pool=True, ncpu=2, **opts)
+        self.assertCountEqual([ss.files.case for ss in systems], cases)
+        for ss in systems:
+            with self.subTest(case=ss.files.case):
+                self.assertTrue(ss.PFlow.converged)
+                self.assertTrue(np.shares_memory(ss.Bus.v.v, ss.dae.y))
+                np.testing.assert_allclose(ss.Bus.v.v, serial_voltage[ss.files.case])
+
 
 class Test5Bus(unittest.TestCase):
     """

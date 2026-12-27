@@ -12,6 +12,9 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 
 ## Unreleased
 
+- Restore DAE views when loading snapshots or returning parallel Pool results
+  after power flow. Dynamic models that have not been initialized no longer
+  cause an `IndexError`, and standalone variable data is preserved.
 - Accept ``show`` in ``TDS.plt.panoview``. Passing it raised a ``TypeError``.
 - TDS and dishonest Newton power flow now reuse the assembled matrix and its
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
