@@ -1,5 +1,10 @@
+import json
 import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import matplotlib.pyplot as plt
@@ -7,6 +12,38 @@ import numpy as np
 
 import andes
 from andes.utils.paths import get_case
+
+
+class TestBatchExitStatus(unittest.TestCase):
+    def test_parallel_batch_reports_nonconvergent_case(self):
+        with TemporaryDirectory() as directory:
+            case = Path(directory) / "nonconvergent.json"
+            data = json.loads(Path(get_case("5bus/pjm5bus.json")).read_text(encoding="utf-8"))
+            data["_config"] = [{"section": "PFlow", "key": "max_iter", "value": 0}]
+            case.write_text(json.dumps(data), encoding="utf-8")
+
+            with self.assertLogs("andes.main", level="ERROR") as logs:
+                exit_code = andes.run(
+                    [get_case("smib/SMIB.json"), str(case)],
+                    cli=True,
+                    default_config=True,
+                    no_output=True,
+                    ncpu=2,
+                )
+
+            self.assertEqual(exit_code, 1)
+            self.assertIn(str(case), "\n".join(logs.output))
+
+    def test_module_command_propagates_single_case_status(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "andes", "run", get_case("5bus/pjm5bus.json"),
+             "-n", "--no-preamble", "-O", "PFlow.max_iter=0"],
+            capture_output=True,
+            timeout=90,
+            check=False,
+        )
+        self.assertIn(b"Power flow failed after", result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1)
 
 
 class TestSMIB(unittest.TestCase):

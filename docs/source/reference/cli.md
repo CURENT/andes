@@ -294,6 +294,10 @@ andes run cases/*.xlsx -r tds --ncpu 8
 andes run cases/*.xlsx -r tds --ncpu 4
 ```
 
+With the default parallel runner, the command reports the failed case paths and
+returns a nonzero exit status if any case fails. This also applies when invoking
+the command as `python -m andes run`.
+
 ### Convert and Simulate
 
 ```bash
