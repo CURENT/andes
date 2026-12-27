@@ -621,6 +621,26 @@ def _parse_line(raw, system, cfg):
     return out
 
 
+def _winding_ratio(cw, windv, nomv, bus_vn):
+    """
+    Convert WINDV of a transformer winding to a turns ratio in p.u. of the bus
+    base voltage.
+
+    CW is 1 if WINDV is in p.u. of the bus base voltage, 2 if it is in kV, and
+    3 if it is in p.u. of the nominal winding voltage NOMV.
+    """
+    # PSS/E convention: WINDV=0 means use nominal (1.0 per-unit tap ratio)
+    if not windv:
+        return 1.0
+
+    if cw == 2:
+        return windv / bus_vn
+    if cw == 3:
+        return windv * (nomv / bus_vn)
+
+    return windv
+
+
 def _parse_transf_v33(raw, system, max_bus):
 
     out = defaultdict(list)
@@ -643,21 +663,13 @@ def _parse_transf_v33(raw, system, max_bus):
             Vn1 = data[2][1] if data[2][1] != 0.0 else bus_Vn1
             Vn2 = data[3][1] if data[3][1] != 0.0 else bus_Vn2
             transf = True
-            tap = data[2][0]  # pu or in kV
             phi = data[2][2] * deg2rad  # `ANG1` is entered in degree; convert to rad
             rate_a = data[2][3]
             rate_b = data[2][4]
             rate_c = data[2][5]
 
-            # CW - Winding I/O code, 1-turn ratio on pu bus base kV, 2: winding V, 3: turn ratio pu on norn wind V
-            if data[0][4] == 2:
-                tap = (data[2][0] / bus_Vn1) / (data[3][0] / bus_Vn2)
-            elif data[0][4] == 3:
-                tap = tap * (Vn1 / bus_Vn1) / (Vn2 / bus_Vn2)
-
-            # PSS/E convention: WINDV=0 means use nominal (1.0 per-unit tap ratio)
-            if tap == 0.0:
-                tap = 1.0
+            tap = (_winding_ratio(data[0][4], data[2][0], Vn1, bus_Vn1) /
+                   _winding_ratio(data[0][4], data[3][0], Vn2, bus_Vn2))
 
             # CZ - Z code, 1-system base, 2-winding base, 3-load loss and |z|
             if data[0][5] == 1:
@@ -833,8 +845,8 @@ def _parse_transf_v33(raw, system, max_bus):
                     g1_value = 0.0         # No magnetization for other windings
                     b1_value = 0.0         # No magnetization for other windings
 
-                # PSS/E convention: WINDV=0 means use nominal (1.0 per-unit tap ratio)
-                tap_value = data[2+i][0] if data[2+i][0] != 0.0 else 1.0
+                bus_Vn = system.Bus.get(src='Vn', idx=data[0][i], attr='v')
+                tap_value = _winding_ratio(data[0][4], data[2+i][0], data[2+i][1] or bus_Vn, bus_Vn)
 
                 param = {'trans': True,
                          'bus1': data[0][i],
@@ -845,7 +857,7 @@ def _parse_transf_v33(raw, system, max_bus):
                          'x': x[i],
                          'tap': tap_value,
                          'phi': data[2+i][2] * deg2rad,
-                         'Vn1': system.Bus.get(src='Vn', idx=data[0][i], attr='v'),
+                         'Vn1': bus_Vn,
                          'Vn2': 1.0,
                          'Sn': Sn,
                          }

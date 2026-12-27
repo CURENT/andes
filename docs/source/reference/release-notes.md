@@ -17,6 +17,9 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
   can opt in with `reuse=True` if they replace the matrix object whenever
   its entries change. SciPy now refactors mutable inputs by default.
+- Convert the winding voltages ``WINDV`` of PSS/E transformers according to
+  ``CW``. The code was ignored for three-winding transformers, and ``WINDV2`` of
+  two-winding transformers was ignored unless ``CW`` is 2.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``
