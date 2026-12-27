@@ -16,6 +16,7 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   zero, so `PQ` loads used the time-domain model (constant impedance by
   default) and the solution differed from the first run. A time-domain
   simulation after the reset failed for the same reason.
+- Accept ``show`` in ``TDS.plt.panoview``. Passing it raised a ``TypeError``.
 - TDS and dishonest Newton power flow now reuse the assembled matrix and its
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
   can opt in with `reuse=True` if they replace the matrix object whenever
