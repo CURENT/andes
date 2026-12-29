@@ -1,5 +1,8 @@
 import os
+import subprocess
+import sys
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import matplotlib.pyplot as plt
@@ -539,3 +542,26 @@ class TestDAECompaction(unittest.TestCase):
         # sink slot must be set for partial replacement
         self.assertIsNotNone(ss._y_sink_idx)
         self.assertIsInstance(ss._y_sink_idx, int)
+
+
+class TestPoolCodegen(unittest.TestCase):
+    """
+    Tests for running multiple cases in a Pool without generated code.
+    """
+
+    def test_pool_without_generated_code(self):
+        """
+        Missing code should be generated before the Pool workers start.
+        """
+        with TemporaryDirectory() as pycode_path:
+            script = (
+                "import andes\n"
+                "cases = [andes.get_case('matpower/case5.m'),\n"
+                "         andes.get_case('matpower/case14.m')]\n"
+                "systems = andes.run(cases, pool=True, ncpu=2, no_output=True,\n"
+                f"                    default_config=True, pycode_path={pycode_path!r})\n"
+                "assert [ss.PFlow.converged for ss in systems] == [True, True]\n"
+            )
+            ret = subprocess.run([sys.executable, '-c', script],
+                                 capture_output=True, text=True)
+            self.assertEqual(ret.returncode, 0, ret.stderr)

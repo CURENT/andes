@@ -13,6 +13,9 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 ## Unreleased
 
 - Accept ``show`` in ``TDS.plt.panoview``. Passing it raised a ``TypeError``.
+- Generate missing or outdated code before running multiple cases in parallel.
+  With ``pool=True``, the workers raised ``AssertionError: daemonic processes
+  are not allowed to have children`` when no generated code existed.
 - TDS and dishonest Newton power flow now reuse the assembled matrix and its
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
   can opt in with `reuse=True` if they replace the matrix object whenever

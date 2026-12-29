@@ -659,6 +659,10 @@ def run(
     if len(cases) == 1:
         system = run_case(cases[0], codegen=codegen, **kwargs)
     elif len(cases) > 1:
+        # Generate missing or outdated code once before starting workers.
+        # Pool workers are daemonic and cannot run multiprocessed codegen.
+        System(options={"pycode_path": kwargs.get("pycode_path")})
+
         # import `pycode` to local namespace to avoid a picking issue
         import_pycode()
 
@@ -846,7 +850,7 @@ def selftest(quick=False, extra=False, **kwargs):
     verbose = vmap[kwargs.get("verbose", 20)]
 
     # skip if quick
-    quick_skips = ("test_1_docs", "test_codegen_inc")
+    quick_skips = ("test_1_docs", "test_codegen_inc", "test_pool_without_generated_code")
 
     # extra test naming convention
     extra_test = "extra_test"
