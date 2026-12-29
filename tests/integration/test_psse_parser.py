@@ -2,6 +2,7 @@
 Tests for PSS/E parser.
 """
 
+import io
 import os
 import unittest
 
@@ -49,3 +50,20 @@ class TestPSSEParser(unittest.TestCase):
         self.assertEqual(area_hv, area_star)
         self.assertEqual(zone_hv, zone_hv)
         self.assertEqual(owner_hv, owner_hv)
+
+    def test_3wxfr_status(self):
+        """
+        Test the status codes of three winding transformers.
+        """
+
+        with open(andes.get_case("wscc9/wscc9_3wxfr.raw")) as f:
+            raw = f.read()
+
+        # `STAT` to the status of windings 1, 2 and 3
+        expected = {0: [0, 0, 0], 1: [1, 1, 1], 2: [1, 0, 1], 3: [1, 1, 0], 4: [0, 1, 1]}
+
+        for stat, windings in expected.items():
+            with self.subTest(stat=stat):
+                ss = System()
+                psse.read(ss, io.StringIO(raw.replace("'3WINDXFR',1,", f"'3WINDXFR',{stat},")))
+                self.assertEqual(list(ss.Line.u.v[-3:]), windings)
