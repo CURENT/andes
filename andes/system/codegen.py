@@ -310,6 +310,15 @@ class CodegenManager:
         stale_models = self._find_stale_models()
 
         if loaded is False:
+            if _in_daemonic_process():
+                # Pool workers are daemonic and cannot start the processes
+                # that code generation uses.
+                pycode_path = get_pycode_path(self.system.options.get("pycode_path"), mkdir=False)
+                raise RuntimeError(
+                    f'Generated code in "{pycode_path}" is missing or outdated, and it cannot be '
+                    'generated inside a Pool worker. Run `andes prepare` (add '
+                    '`--pycode-path <path>` for a custom path) before running cases with pool=True.'
+                )
             self.prepare(quick=True, incremental=False)
             loaded = True
         elif len(stale_models) == 0:
@@ -435,6 +444,17 @@ class CodegenManager:
 
         for name, mdl in models.items():
             system.calls[name] = mdl.calls
+
+
+def _in_daemonic_process():
+    """
+    Return True if running in a daemonic process, such as a Pool worker.
+    """
+    import multiprocessing
+
+    from multiprocess import current_process
+
+    return bool(current_process().daemon or multiprocessing.current_process().daemon)
 
 
 def import_pycode(user_pycode_path=None):

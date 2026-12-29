@@ -588,17 +588,20 @@ class TestPoolCodegen(unittest.TestCase):
 
     def test_pool_without_generated_code(self):
         """
-        Missing code should be generated before the Pool workers start.
+        Pool workers should report missing code with a clear instruction.
         """
-        with TemporaryDirectory() as pycode_path:
+        with TemporaryDirectory() as home, TemporaryDirectory() as pycode_path:
             script = (
                 "import andes\n"
                 "cases = [andes.get_case('matpower/case5.m'),\n"
                 "         andes.get_case('matpower/case14.m')]\n"
-                "systems = andes.run(cases, pool=True, ncpu=2, no_output=True,\n"
-                f"                    default_config=True, pycode_path={pycode_path!r})\n"
-                "assert [ss.PFlow.converged for ss in systems] == [True, True]\n"
+                "andes.run(cases, pool=True, ncpu=2, no_output=True,\n"
+                f"          default_config=True, pycode_path={pycode_path!r})\n"
             )
+            # An empty home keeps code in ``~/.andes/pycode`` from being used.
+            env = dict(os.environ, HOME=home, USERPROFILE=home)
             ret = subprocess.run([sys.executable, '-c', script],
-                                 capture_output=True, text=True)
-            self.assertEqual(ret.returncode, 0, ret.stderr)
+                                 capture_output=True, text=True, env=env)
+            self.assertNotEqual(ret.returncode, 0)
+            self.assertIn('Run `andes prepare`', ret.stderr)
+            self.assertNotIn('daemonic processes', ret.stderr)
