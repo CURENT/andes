@@ -85,7 +85,7 @@ class VSCShunt(ACDC2Term):
                          e_str='ue * (gsh * vsh * vsh - gsh * v * vsh * cos(a - ash) + '
                                'bsh * v * vsh * sin(a - ash)) + pdc',
                          )
-        self.a.e_str = '-psh'
-        self.v.e_str = '-qsh'
+        self.a.e_str = 'psh'
+        self.v.e_str = 'qsh'
         self.v1.e_str = '-pdc / (v1 - v2)'
         self.v2.e_str = 'pdc / (v1 - v2)'

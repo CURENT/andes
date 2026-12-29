@@ -1,8 +1,10 @@
 """
-Tests for the xlsx reader.
+Tests for the xlsx reader and writer.
 """
 
 import io
+import os
+import tempfile
 import unittest
 import warnings
 
@@ -63,3 +65,23 @@ class TestXlsxRead(unittest.TestCase):
             xlsx.read(ss, self.buffer)
 
         self.assertEqual(ss.PQ.n, 3)
+
+
+class TestXlsxWrite(unittest.TestCase):
+    """
+    Test writing xlsx files.
+    """
+
+    def test_equals_sign_kept(self):
+        """
+        The ``=`` method of ``Alter`` is written as text, not as a formula.
+        """
+        ss = andes.load(andes.get_case('ieee14/ieee14_alter.xlsx'),
+                        default_config=True, no_output=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'ieee14_alter.xlsx')
+            xlsx.write(ss, path)
+            written = pd.read_excel(path, sheet_name='Alter', engine='openpyxl')
+
+        self.assertEqual(list(written['method']), ['+', '='])
