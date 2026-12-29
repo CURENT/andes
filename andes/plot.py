@@ -271,7 +271,7 @@ class TDSData:
                 data = data['data']
 
         except FileNotFoundError:
-            data = np.loadtxt(self._csv_file, delimiter=delimiter, skiprows=1)
+            data = np.loadtxt(self._csv_file, delimiter=delimiter, skiprows=1, ndmin=2)
 
         self._data = data
 
