@@ -186,6 +186,8 @@ class ModelData:
 
         for (param, violation), idxes in self._param_corrections.items():
             default = self.params[param].default
+            if default is None:
+                default = 'the value used when not given'
             logger.warning('%s: %d device(s) had %s param <%s> corrected to %s. idx=%s',
                            self.class_name, len(idxes), violation, param, default, idxes)
 

@@ -22,8 +22,9 @@ class LineData(ModelData):
         self.bus1 = IdxParam(model='ACNode', info="idx of from bus", status_parent=True)
         self.bus2 = IdxParam(model='ACNode', info="idx of to bus", status_parent=True)
 
-        self.Sn = NumParam(default=100.0,
-                           info="Power rating",
+        # `None` is resolved to the system base in `System._fill_missing_sn`
+        self.Sn = NumParam(default=None,
+                           info="Power rating; system base if not given",
                            non_zero=True,
                            tex_name=r'S_n',
                            unit='MW',
