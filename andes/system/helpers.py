@@ -27,10 +27,8 @@ def fix_view_arrays(system, models=None):
     Point NumPy arrays without OWNDATA (termed "view arrays" here) to the source
     array.
 
-    This function properly sets ``v`` and ``e`` arrays of internal variables as
-    views of the corresponding DAE arrays.
-
-    Inputs will be refreshed for each model.
+    Restore DAE views for models with assigned addresses without reallocating
+    standalone arrays. Inputs for these models are refreshed after rebinding.
 
     Parameters
     ----------
@@ -43,9 +41,10 @@ def fix_view_arrays(system, models=None):
     if models is None:
         models = system.models
 
-    system.set_var_arrays(models)
+    addressed_models = {name: model for name, model in models.items() if model.flags.address}
+    system.set_var_arrays(addressed_models, alloc=False)
 
-    for model in models.values():
+    for model in addressed_models.values():
         if model.n > 0:
             model.get_inputs(refresh=True)
 
