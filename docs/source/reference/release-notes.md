@@ -20,6 +20,8 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
   can opt in with `reuse=True` if they replace the matrix object whenever
   its entries change. SciPy now refactors mutable inputs by default.
+- Fix writing xlsx files with `Alter` devices of method `=`. The value was
+  written as a formula and read back as 0, so the converted case did not load.
 - Read the line shunts ``GI``, ``BI``, ``GJ`` and ``BJ`` of PSS/E raw files. They
   were ignored.
 - Fix the ``Line`` power flow equations at ``bus2``. They used the shunt ``g1``
@@ -40,6 +42,8 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   iterative initialization expressions now raise `ValueError` during prepare.
 - Fix the MATPOWER parser dropping the phase shift of branches with a tap
   ratio of 0 (which MATPOWER reads as 1.0) and a nonzero shift angle.
+- Fix the sign of the power of ``VSCShunt`` at the ac bus. The power drawn by the
+  converter was added to the bus. Power flow results with ``VSCShunt`` can change.
 
 ## v2.0 Notes
 
