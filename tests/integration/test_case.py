@@ -1,4 +1,6 @@
+import json
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -391,6 +393,41 @@ class TestVSC(unittest.TestCase):
         )
 
         self.assertEqual(exit_code, 0, "Exit code is not 0.")
+
+    def test_kundur_vsc_as_load(self):
+        """Test that a converter loads the ac bus with ``psh`` and ``qsh``"""
+
+        case_path = get_case('kundur/kundur_vsc.json')
+        ss = andes.load(case_path, no_output=True, default_config=True)
+        self.assertTrue(ss.PFlow.run())
+
+        # the same case with constant power loads in place of the converters
+        with open(case_path) as f:
+            data = json.load(f)
+
+        for name in ('VSCShunt', 'Node', 'Ground', 'R'):
+            del data[name]
+
+        for i, bus in enumerate(ss.VSCShunt.bus.v):
+            data['PQ'].append({
+                'idx': f'PQ_VSC_{i}', 'u': 1.0, 'name': None, 'bus': bus,
+                'Vn': ss.Bus.get('Vn', bus), 'vmax': 1.1, 'vmin': 0.9, 'owner': 1,
+                'p0': float(ss.VSCShunt.psh.v[i]), 'q0': float(ss.VSCShunt.qsh.v[i]),
+            })
+
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
+            json.dump(data, f)
+            tmpfile = f.name
+
+        try:
+            ref = andes.load(tmpfile, no_output=True, default_config=True)
+            self.assertTrue(ref.PFlow.run())
+        finally:
+            os.unlink(tmpfile)
+
+        np.testing.assert_allclose(ss.Bus.v.v, ref.Bus.v.v, atol=1e-5)
+        np.testing.assert_allclose(ss.Bus.a.v, ref.Bus.a.v, atol=1e-5)
+        np.testing.assert_allclose(ss.Slack.q.v, ref.Slack.q.v, atol=1e-5)
 
 
 class TestShuntSw(unittest.TestCase):
