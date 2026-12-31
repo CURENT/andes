@@ -41,6 +41,8 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   ratio of 0 (which MATPOWER reads as 1.0) and a nonzero shift angle.
 - Fix the sign of the power of ``VSCShunt`` at the ac bus. The power drawn by the
   converter was added to the bus. Power flow results with ``VSCShunt`` can change.
+- Fix the shaft stiffness of ``WTDTA1``. The factor ``(2*pi)**2`` was missing, and
+  ``Freq1`` is now in Hz. Multiply values in per unit by the nominal frequency.
 
 ## v2.0 Notes
 
