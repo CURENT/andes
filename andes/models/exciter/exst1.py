@@ -113,16 +113,16 @@ class EXST1Model(ExcBase):
         # the following uses `XadIfd` for `IIFD` in the PSS/E manual
         self.vfmax = Algeb(info='Upper bound of output limiter',
                            tex_name='V_{fmax}',
-                           v_str='VRMAX - KC * XadIfd',
-                           e_str='VRMAX - KC * XadIfd - vfmax',
+                           v_str='v * VRMAX - KC * XadIfd',
+                           e_str='v * VRMAX - KC * XadIfd - vfmax',
                            )
         self.vfmin = Algeb(info='Lower bound of output limiter',
                            tex_name='V_{fmin}',
-                           v_str='VRMIN - KC * XadIfd',
-                           e_str='VRMIN - KC * XadIfd - vfmin',
+                           v_str='v * VRMIN - KC * XadIfd',
+                           e_str='v * VRMIN - KC * XadIfd - vfmin',
                            )
 
-        self.HLR = HardLimiter(u=self.WF_y, lower=self.vfmin, upper=self.vfmax,
+        self.HLR = HardLimiter(u=self.LR_y, lower=self.vfmin, upper=self.vfmax,
                                info='Hard limiter on regulator output')
 
         self.vout.e_str = 'ue * (LR_y*HLR_zi + vfmin*HLR_zl + vfmax*HLR_zu) - vout'

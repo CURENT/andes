@@ -430,8 +430,8 @@ class PVD1Model(Model):
                            )
 
         Qdrp = 'ue * VQ1_zl * qmx + VQ2_zu * qmn + ' \
-               'ue * VQ1_zi * (qmx + dqdv *(Vqu - Vcomp)) + ' \
-               'ue * VQ2_zi * (dqdv * (v1 - Vcomp)) '
+               'ue * VQ1_zi * (dqdv * (Vcomp - v0)) + ' \
+               'ue * VQ2_zi * (dqdv * (Vcomp - v1)) '
 
         self.Qdrp = Algeb(tex_name='Q_{drp}',
                           info='External power signal (for AGC)',

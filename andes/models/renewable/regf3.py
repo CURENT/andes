@@ -17,7 +17,7 @@ class REGF3Primary:
     def __init__(self) -> None:
 
         self.Kdvoc = ConstService(
-            v_str='wdrp * (4 * 100000000) / (100000000 - (2*(100-100*Qdrp)**2 ) - 10000)**2',
+            v_str='wdrp * (4 * 100000000) / (100000000 - (2*(100-100*Qdrp)**2 - 10000)**2)',
             info='Kdvoc parameter',
         )
 
@@ -52,6 +52,8 @@ class REGF3(REGF1Data, REGF1Model, REGF3Primary,
 
     def __init__(self, system, config):
         REGF1Data.__init__(self)
+        # `Kdvoc` is infinite for a zero droop
+        self.Qdrp.property['non_zero'] = True
 
         REGF1Model.__init__(self, system, config)
         REGF3Primary.__init__(self)
