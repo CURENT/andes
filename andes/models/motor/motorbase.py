@@ -218,5 +218,5 @@ class MotorBaseModel(Model):
         self.tm = Algeb(tex_name=r'\tau_m',
                         )
 
-        self.tm.v_str = 'u * (aa + bb * slip + c2 * slip * slip)'
-        self.tm.e_str = 'ue * (aa + bb * slip + c2 * slip * slip) - tm'
+        self.tm.v_str = 'u * (aa + bb * slip + c3 * slip * slip)'
+        self.tm.e_str = 'ue * (aa + bb * slip + c3 * slip * slip) - tm'

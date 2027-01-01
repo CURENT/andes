@@ -41,6 +41,11 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
   ratio of 0 (which MATPOWER reads as 1.0) and a nonzero shift angle.
 - Fix the sign of the power of ``VSCShunt`` at the ac bus. The power drawn by the
   converter was added to the bus. Power flow results with ``VSCShunt`` can change.
+- Fix the ceiling of ``EXST1``. The limits did not depend on the terminal voltage and
+  were checked against the output of the feedback block.
+- Fix the volt-var droop of ``PVD1`` and ``ESD1`` between the voltage thresholds.
+- Fix the voltage gain ``Kdvoc`` of ``REGF3``. It was about 3e8 times too small with the defaults.
+- Fix the load torque of ``Motor3`` and ``Motor5`` when ``c2`` and ``c3`` differ.
 
 ## v2.0 Notes
 
