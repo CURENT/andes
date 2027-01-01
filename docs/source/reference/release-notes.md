@@ -15,6 +15,9 @@ The APIs before v3.0.0 are in beta and may change without prior notice.
 - Fix ``TDSData`` for CSV files with one row of data. ``get_values`` raised an
   ``IndexError``.
 - Accept ``show`` in ``TDS.plt.panoview``. Passing it raised a ``TypeError``.
+- With ``pool=True``, report missing or outdated generated code with an instruction
+  to run ``andes prepare``. The workers raised ``AssertionError: daemonic processes
+  are not allowed to have children`` instead.
 - TDS and dishonest Newton power flow now reuse the assembled matrix and its
   numeric factors while the coefficients stay fixed. Callers of `Solver.solve`
   can opt in with `reuse=True` if they replace the matrix object whenever
