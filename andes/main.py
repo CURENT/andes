@@ -529,30 +529,41 @@ def find_log_path(lg):
     return out
 
 
+def _run_case_worker(case, **kwargs):
+    """Report the case result through the worker's process exit status."""
+    system = run_case(case, **kwargs)
+    if system is None or system.exit_code != 0:
+        sys.exit(1)
+
+
 def _run_mp_proc(cases, ncpu=NCPUS, **kwargs):
     """
     Run multiprocessing with `Process`.
 
-    Return values from `run_case` are not preserved. Always return `True` when done.
+    Return 1 if any case fails, or 0 otherwise. System objects are not returned.
     """
 
-    # start processes
+    exit_code = 0
     jobs = []
     for idx, file in enumerate(cases):
         job = Process(
-            name=f"Process {idx:d}", target=run_case, args=(file,), kwargs=kwargs
+            name=f"Process {idx:d}", target=_run_case_worker, args=(file,), kwargs=kwargs
         )
-        jobs.append(job)
+        jobs.append((file, job))
         job.start()
         start_msg = f'Process {idx:d} for "{file:s}" started.'
         logger.info(start_msg)
         if (idx % ncpu == ncpu - 1) or (idx == len(cases) - 1):
             sleep(0.1)
-            for job in jobs:
+            for case, job in jobs:
                 job.join()
+                if job.exitcode != 0:
+                    logger.error('Case "%s" failed in a worker process (exit code %s).',
+                                 case, job.exitcode)
+                    exit_code = 1
             jobs = []
 
-    return True
+    return exit_code
 
 
 def _run_mp_pool(cases, ncpu=NCPUS, verbose=logging.INFO, **kwargs):
@@ -635,8 +646,10 @@ def run(
 
     Returns
     -------
-    System or exit_code
-        An instance of system (if `cli == False`) or an exit code otherwise..
+    System, list of System, bool, or int
+        The system for a single case, a list of systems for a batch with
+        ``pool=True``, or a success flag for a batch without a pool.
+        If ``cli=True``, return the exit code instead.
 
     """
 
@@ -670,7 +683,8 @@ def run(
         if pool is True:
             system = _run_mp_pool(cases, ncpu=ncpu, mp_verbose=mp_verbose, **kwargs)
         else:
-            system = _run_mp_proc(cases, ncpu=ncpu, mp_verbose=mp_verbose, **kwargs)
+            ex_code = _run_mp_proc(cases, ncpu=ncpu, mp_verbose=mp_verbose, **kwargs)
+            system = ex_code == 0
 
         # restore command line output when all jobs are done
         set_logger_level(logger, logging.StreamHandler, verbose)
