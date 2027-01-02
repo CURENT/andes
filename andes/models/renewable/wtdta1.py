@@ -37,8 +37,8 @@ class WTDTA1Data(ModelData):
                                )
 
         self.Freq1 = NumParam(default=1, tex_name='Freq1',
-                              unit='p.u. (Hz)',
-                              info='First shaft torsional resonant frequency, p.u. (Hz)',
+                              unit='Hz',
+                              info='First shaft torsional resonant frequency',
                               )
 
         self.Dshaft = NumParam(default=1.0, tex_name='D_{shaft}',
@@ -88,8 +88,8 @@ class WTDTA1Model(Model):
 
         self.Hg2 = ConstService(v_str='2 * H * (1 - Htfrac)', tex_name='2H_g')
 
-        # (2*pi*Freq1)**2 is considered in p.u., which is Freq1**2 here
-        self.Kshaft = ConstService(v_str='Ht2 * Hg2 * 0.5 * Freq1 * Freq1 / H', tex_name='K_{shaft}')
+        # Kshaft = 2 * Ht * Hg * (2*pi*Freq1)**2 / H, with `Freq1` in Hz
+        self.Kshaft = ConstService(v_str='Ht2 * Hg2 * 0.5 * (2 * pi * Freq1)**2 / H', tex_name='K_{shaft}')
 
         self.wr0 = Algeb(tex_name=r'\omega_{r0}',
                          unit='p.u.',
@@ -145,11 +145,9 @@ class WTDTA1(WTDTA1Data, WTDTA1Model):
     User-provided reference speed should be specified in parameter `w0`.
     Internally, `w0` is set to the algebraic variable `wr0`.
 
-    Note for PSS/E dyr parser:
-
-    In PSS/E doc, `Freq1` is said to be Hz,
-    but exported data from PSS/E 34 uses per unit.
-    ANDES requires ``Freq1`` in per unit frequency.
+    ``Freq1`` is in Hz, as in the PSS/E documentation.
+    Data exported from PSS/E 34 can be in per unit and then need to be
+    multiplied by the nominal frequency.
     """
 
     def __init__(self, system, config):
